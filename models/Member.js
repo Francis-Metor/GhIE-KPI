@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const { normalizeMemberId, normalizeName } = require('../lib/validation/normalize');
 
 const emailOk = (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-const urlOk = (v) => !v || /^https?:\/\/\S+$/i.test(v);
+const urlOk = (v) => !v || /^https?:\/\/\S+$/i.test(v) || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/.test(v);
 
 const memberSchema = new mongoose.Schema(
   {
@@ -13,6 +13,13 @@ const memberSchema = new mongoose.Schema(
     department: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, lowercase: true, validate: [emailOk, 'Email is not valid.'] },
     phone: { type: String, trim: true },
+    gender: { type: String, trim: true, enum: ['', 'male', 'female', 'other', 'prefer-not-to-say'] },
+    regionOfBirth: { type: String, trim: true, default: '' },
+    whatsappPhone: { type: String, trim: true, default: '' },
+    institution: { type: String, trim: true, default: '' },
+    yearOfAdmission: { type: Number, min: 1950, max: 2100 },
+    certificationType: { type: String, trim: true, enum: ['', 'BSC', 'Diploma', 'MPhil'] },
+    programmeOfStudy: { type: String, trim: true, default: '' },
     profileImageUrl: { type: String, trim: true, validate: [urlOk, 'Profile image must be an http(s) URL.'] },
     memberType: { type: String, enum: ['executive', 'non-executive'], default: 'executive', index: true },
     status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },

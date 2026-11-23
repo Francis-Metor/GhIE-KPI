@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const { Member, AuditLog } = require('../models');
 const { HttpError } = require('../lib/http');
 
-const editableFields = ['memberId', 'fullName', 'department', 'email', 'phone', 'profileImageUrl', 'memberType', 'status'];
+const editableFields = ['memberId', 'fullName', 'department', 'email', 'phone', 'whatsappPhone', 'gender', 'regionOfBirth', 'institution', 'yearOfAdmission', 'certificationType', 'programmeOfStudy', 'profileImageUrl', 'memberType', 'status'];
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -16,6 +16,13 @@ function publicMember(member) {
     department: member.department || '',
     email: member.email || '',
     phone: member.phone || '',
+    whatsappPhone: member.whatsappPhone || '',
+    gender: member.gender || '',
+    regionOfBirth: member.regionOfBirth || '',
+    institution: member.institution || '',
+    yearOfAdmission: member.yearOfAdmission || '',
+    certificationType: member.certificationType || '',
+    programmeOfStudy: member.programmeOfStudy || '',
     profileImageUrl: member.profileImageUrl || '',
     memberType: member.memberType || 'executive',
     status: member.status,
@@ -32,10 +39,10 @@ async function listMembers({ search = '', status = '', page = 1, limit = 25 } = 
   const trimmedSearch = String(search).trim();
   if (trimmedSearch) {
     const expression = new RegExp(escapeRegex(trimmedSearch), 'i');
-    query.$or = [{ memberId: expression }, { fullName: expression }, { department: expression }, { email: expression }];
+    query.$or = [{ memberId: expression }, { fullName: expression }, { department: expression }, { email: expression }, { phone: expression }, { whatsappPhone: expression }, { institution: expression }, { regionOfBirth: expression }];
   }
   const [members, total] = await Promise.all([
-    Member.find(query).select('memberId fullName department email phone profileImageUrl memberType status createdAt updatedAt')
+    Member.find(query).select('memberId fullName department email phone whatsappPhone gender regionOfBirth institution yearOfAdmission certificationType programmeOfStudy profileImageUrl memberType status createdAt updatedAt')
       .sort({ fullName: 1, memberId: 1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(),
     Member.countDocuments(query),
   ]);
@@ -52,6 +59,21 @@ async function updateMember(id, input, actor) {
     if (input[field] !== undefined) changes[field] = typeof input[field] === 'string' ? input[field].trim() : input[field];
   }
   if (!Object.keys(changes).length) throw new HttpError(400, 'Provide at least one member field to update.');
+  if (changes.yearOfAdmission !== undefined) {
+    const year = Number(changes.yearOfAdmission);
+    if (!Number.isInteger(year) || year < 1950 || year > 2100) throw new HttpError(400, 'Year of admission is not valid.');
+    changes.yearOfAdmission = year;
+  }
+  if (changes.gender !== undefined && changes.gender && !['male', 'female', 'other', 'prefer-not-to-say'].includes(changes.gender)) {
+    throw new HttpError(400, 'Gender is not valid.');
+  }
+  if (changes.certificationType !== undefined && changes.certificationType && !['BSC', 'Diploma', 'MPhil'].includes(changes.certificationType)) {
+    throw new HttpError(400, 'Certification type is not valid.');
+  }
+  if (changes.profileImageUrl && changes.profileImageUrl.startsWith('data:image/') && changes.profileImageUrl.length > 2800000) {
+    throw new HttpError(400, 'Profile photo must be smaller than 2 MB.');
+  }
+  if (changes.programmeOfStudy !== undefined) changes.department = changes.programmeOfStudy;
   Object.assign(member, changes);
   if (member.status === 'inactive' && before.status !== 'inactive') member.deactivatedAt = new Date();
   if (member.status === 'active' && before.status !== 'active') member.deactivatedAt = null;

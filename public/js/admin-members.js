@@ -5,6 +5,7 @@ const editForm = document.getElementById('memberEditForm');
 const editMsg = document.getElementById('memberEditMsg');
 let page = 1;
 let pages = 1;
+let editedProfileImageUrl = '';
 
 const say = (element, text, ok) => { element.className = `msg ${ok ? 'ok' : 'err'}`; element.textContent = text; };
 
@@ -33,18 +34,85 @@ function openEditor(member) {
   document.getElementById('memberEditor').hidden = false;
   Object.entries(member).forEach(([key, value]) => { if (editForm.elements[key]) editForm.elements[key].value = value || ''; });
   editForm.elements.id.value = member.id;
+  editedProfileImageUrl = '';
+  const preview = document.getElementById('memberPhotoPreview');
+  preview.src = member.profileImageUrl || '';
+  preview.hidden = !member.profileImageUrl;
   editForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
+
+async function resizePassportPhoto(file) {
+  const source = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('The profile photo could not be read.'));
+      image.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('The profile photo could not be read.'));
+    reader.readAsDataURL(file);
+  });
+  const width = 800;
+  const height = 1000;
+  const sourceRatio = source.naturalWidth / source.naturalHeight;
+  let sx = 0;
+  let sy = 0;
+  let sw = source.naturalWidth;
+  let sh = source.naturalHeight;
+  if (sourceRatio > 0.8) {
+    sw = source.naturalHeight * 0.8;
+    sx = (source.naturalWidth - sw) / 2;
+  } else if (sourceRatio < 0.8) {
+    sh = source.naturalWidth / 0.8;
+    sy = (source.naturalHeight - sh) / 2;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+editForm.elements.profilePhoto.addEventListener('change', async () => {
+  const file = editForm.elements.profilePhoto.files[0];
+  const preview = document.getElementById('memberPhotoPreview');
+  editedProfileImageUrl = '';
+  if (!file) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    say(editMsg, 'Choose a JPEG, PNG or WebP profile photo.', false);
+    editForm.elements.profilePhoto.value = '';
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    say(editMsg, 'Profile photo must be smaller than 2 MB.', false);
+    editForm.elements.profilePhoto.value = '';
+    return;
+  }
+  try {
+    editedProfileImageUrl = await resizePassportPhoto(file);
+    preview.src = editedProfileImageUrl;
+    preview.hidden = false;
+    editForm.elements.profileImageUrl.value = editedProfileImageUrl;
+    say(editMsg, 'Profile photo resized to 4:5.', true);
+  } catch (error) {
+    say(editMsg, error.message, false);
+  }
+});
 
 document.getElementById('memberSearchForm').addEventListener('submit', (event) => { event.preventDefault(); page = 1; loadMembers(); });
 document.getElementById('previousMembers').addEventListener('click', () => { if (page > 1) { page -= 1; loadMembers(); } });
 document.getElementById('nextMembers').addEventListener('click', () => { if (page < pages) { page += 1; loadMembers(); } });
-document.getElementById('cancelMemberEdit').addEventListener('click', () => { document.getElementById('memberEditor').hidden = true; editForm.reset(); });
+document.getElementById('cancelMemberEdit').addEventListener('click', () => { document.getElementById('memberEditor').hidden = true; editForm.reset(); document.getElementById('memberPhotoPreview').hidden = true; editedProfileImageUrl = ''; });
 editForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const id = editForm.elements.id.value;
   const body = Object.fromEntries(new FormData(editForm));
   delete body.id;
+  delete body.profilePhoto;
   try {
     await api(`/api/admin/members/${encodeURIComponent(id)}`, { method: 'PATCH', body });
     say(editMsg, 'Member updated.', true);

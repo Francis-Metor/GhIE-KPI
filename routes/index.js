@@ -4,6 +4,8 @@ const { attachUser } = require('../middleware/auth');
 router.use(require('./health.routes'));
 router.use(attachUser); // sets req.user from the session cookie (or null)
 router.use('/auth', require('./auth.routes'));
+router.use('/member-registration', require('./member-registration.routes'));
+router.use('/members/register', require('./member-registration.routes'));
 router.use('/member', require('./member.routes'));
 router.use('/leaderboard', require('./leaderboard.routes'));
 router.use('/admin', require('./admin.routes'));
