@@ -1,8 +1,13 @@
 const form = document.getElementById('registrationForm');
 const msg = document.getElementById('registrationMsg');
+const feeNotice = document.getElementById('registrationFee');
 const photoInput = form.elements.profilePhoto;
 const preview = document.getElementById('photoPreview');
+const submit = form.querySelector('button[type="submit"]');
+const genderInput = form.elements.gender;
 let profileImageUrl = '';
+let fees = null;
+let submitting = false;
 
 async function resizePassportPhoto(file) {
   const source = await new Promise((resolve, reject) => {
@@ -48,6 +53,35 @@ const say = (text, ok) => {
   msg.textContent = text;
 };
 
+function updateFeeNotice() {
+  if (!fees) return;
+  if (!fees.isEnabled) {
+    feeNotice.textContent = 'Member registration payments are currently unavailable.';
+    submit.disabled = true;
+    return;
+  }
+  if (!genderInput.value) {
+    feeNotice.textContent = 'Select your gender to see the registration fee.';
+    submit.disabled = false;
+    return;
+  }
+  const amount = genderInput.value === 'male' ? fees.maleFee : fees.femaleFee;
+  feeNotice.textContent = `Registration fee: GHS ${amount}. Other and undisclosed gender selections use the female fee.`;
+  submit.disabled = false;
+}
+
+genderInput.addEventListener('change', updateFeeNotice);
+
+api('/api/member-registration/fees')
+  .then((result) => {
+    fees = result;
+    updateFeeNotice();
+  })
+  .catch((error) => {
+    feeNotice.textContent = error.message || 'Unable to load current registration fees.';
+    submit.disabled = true;
+  });
+
 photoInput.addEventListener('change', async () => {
   profileImageUrl = '';
   const file = photoInput.files[0];
@@ -76,6 +110,7 @@ photoInput.addEventListener('change', async () => {
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (submitting) return;
   if (!profileImageUrl) {
     say('Choose a valid profile photo.', false);
     return;
@@ -83,17 +118,21 @@ form.addEventListener('submit', async (event) => {
   const body = Object.fromEntries(new FormData(form));
   delete body.profilePhoto;
   body.profileImageUrl = profileImageUrl;
-  const submit = form.querySelector('button[type="submit"]');
+  submitting = true;
   submit.disabled = true;
+  say('Submitting registration and preparing secure checkout...', true);
   try {
-    const result = await api('/api/members/register', { method: 'POST', body });
-    say(`Registration submitted successfully for ${result.member.fullName}. You can now sign in with your email and student reference number.`, true);
-    form.reset();
-    preview.hidden = true;
-    profileImageUrl = '';
+    const registration = await api('/api/members/register/pending', { method: 'POST', body });
+    const result = await api('/api/payments/initialize', {
+      method: 'POST',
+      body: { registrationId: registration.registrationId },
+    });
+    say(`Redirecting to secure Paystack checkout for GHS ${result.payment.amount}.`, true);
+    location.assign(result.payment.authorizationUrl);
   } catch (error) {
     say(error.message, false);
   } finally {
-    submit.disabled = false;
+    submitting = false;
+    updateFeeNotice();
   }
 });

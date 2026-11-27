@@ -3,8 +3,23 @@ const { asyncHandler } = require('../lib/http');
 const { requireRole } = require('../middleware/auth');
 const adminService = require('../services/admin.service');
 const memberAdminService = require('../services/member-admin.service');
+const registrationFeeService = require('../services/registration-fee.service');
+const registrationPaymentAdminService = require('../services/registration-payment-admin.service');
 
 router.use(requireRole('admin'));
+router.use('/welcome-page', require('./admin-welcome-page.routes'));
+
+router.get('/registration-fees', asyncHandler(async (req, res) => {
+  res.json(await registrationFeeService.getAdminSettings());
+}));
+
+router.put('/registration-fees', asyncHandler(async (req, res) => {
+  res.json(await registrationFeeService.updateSettings(req.body || {}, req.user));
+}));
+
+router.get('/registration-payments', asyncHandler(async (req, res) => {
+  res.json(await registrationPaymentAdminService.listRegistrationPayments(req.query));
+}));
 
 router.get('/members', asyncHandler(async (req, res) => {
   res.json(await memberAdminService.listMembers(req.query));

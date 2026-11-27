@@ -2,6 +2,10 @@
 // the Origin (when sent) must match this host, and the body must be JSON (a plain HTML form cannot send that).
 module.exports = function csrfGuard(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // This exact public endpoint authenticates itself with Paystack's timestamped HMAC.
+  const signedPaystackWebhook = req.method === 'POST' &&
+    String(req.originalUrl || '').split('?')[0] === '/api/webhooks/paystack';
+  if (signedPaystackWebhook) return next();
   const origin = req.get('origin');
   if (origin) {
     let same = false;

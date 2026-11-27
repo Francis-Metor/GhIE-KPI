@@ -32,7 +32,7 @@ clubpoint/
   server.js            Express entry point (also the Vercel entry)
   routes/              API route files (spec: app/api)
   middleware/          auth (sessions, role guards), CSRF guard, error handling
-  models/              13 Mongoose models, one per collection
+  models/              Mongoose models, one per collection
   services/            business logic, added per phase
   lib/
     auth/              password hashing, sessions, sign-in throttling
@@ -48,8 +48,33 @@ clubpoint/
   docs/                specification, DEVELOPMENT_LOG.md, DECISIONS.md
 ```
 
-## Collections (14)
-members, users, categories, criteria, venues, activities, attendanceSessions, attendanceRecords, pointTransactions, publicationSettings, auditLogs, importHistory, systemSettings, loginThrottles.
+## Collections
+members, users, categories, criteria, venues, activities, attendanceSessions, attendanceRecords, pointTransactions, publicationSettings, auditLogs, importHistory, systemSettings, loginThrottles, registrationFeeSettings, registrationApplications, registrationPayments, welcomePageSettings, executiveProfiles, eventGalleries.
 
 ## Deploying (Phase 15)
-Use MongoDB Atlas and set `MONGODB_URI` in Vercel. Run `npm run db:sync` once against the production database to create indexes. Supabase is PostgreSQL and is not used with this Mongo code.
+Use MongoDB Atlas and set `MONGODB_URI` (and optionally `MONGODB_DB`) in Vercel. Run `npm run db:sync` once against the production database to create indexes. Supabase is PostgreSQL and is not used with this Mongo code.
+
+### Paystack registration payments
+In Vercel configure `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET` (include the complete `whsec_` prefix), `PAYSTACK_BASE_URL=https://api.paystack.co`, `PAYSTACK_CURRENCY=GHS`, `FRONTEND_URL=https://<your-domain>`, and `PAYSTACK_CALLBACK_URL=https://<your-domain>/member/payment-result.html`. Do not expose the secret or webhook signing secret to browser code. The webhook URL in Paystack must be `https://<your-domain>/api/webhooks/paystack`; signature validation accepts up to 300 seconds of clock skew and supports comma-separated active signing secrets during rotation.
+
+Run `npm run db:sync` against the production MongoDB database after deployment so the payment-history and registration idempotency indexes are present. Vercel uses the existing `server.js` handler. Administrators can edit fees, pause new paid registrations, and review searchable, paginated payment history from **Administration**. The `other` and `prefer not to say` choices use the female fee.
+
+The public registration flow first creates a pending application with `POST /api/members/register/pending`, then initializes hosted checkout with `POST /api/payments/initialize` using `{ "registrationId": "<id>" }`. The server loads the saved fee snapshot; any client-supplied amount is ignored. The callback page verifies through `GET /api/payments/verify/:reference`. Successful payment is finalized only after Paystack verification or a valid signed webhook.
+
+### GhIE-UMaT welcome page
+The public institutional page is available at `/ghie-umat/`; the existing ClubPoint homepage at `/` remains in place and links to it. Administrators can open **Welcome Page Settings** from the admin navigation after signing in at `/admin/login.html`.
+
+The welcome page is not public until an administrator has completed the required chapter name, welcome heading, and welcome description, saved the draft, and selected **Publish changes**. General and About edits remain draft-only until publication. Executive profiles and events have their own active/published controls. Public APIs only return published page content, active published executives, and published events:
+
+- `GET /api/welcome-page`
+- `GET /api/welcome-page/executives`
+- `GET /api/welcome-page/events`
+- `GET /api/welcome-page/events/:id`
+
+Authenticated administrator APIs are under `/api/admin/welcome-page` for settings, publishing, executive management, and event/gallery management. Writes use the existing admin role middleware, CSRF guard, and audit log. Run `npm run db:sync` against the target database to create the new settings, executive, and event indexes.
+
+There is no persistent image upload provider in the current project, and Vercel's function filesystem must not be used for stored uploads. For now, administrators upload photographs to a persistent HTTPS image host (Cloudinary is a suitable option), then paste the public image URL and descriptive alt text into the relevant Welcome Page Settings field. The page requests only the logo/hero images and explicitly selected cover/sample images; gallery images are lazy-loaded. No image-storage credentials or additional environment variables are required by this URL-based implementation. Do not store image binaries in MongoDB.
+
+For each event's full album, paste a Google Drive folder URL. Set the folder's Drive sharing permissions so the intended visitors can view it; the welcome page shows only the sample image URLs explicitly entered by the administrator and does not download the Drive folder. External portfolio, social, event, and image links must use HTTPS. The page content is plain text and is rendered through DOM text nodes rather than HTML.
+
+Use **Preview draft page** to open `/ghie-umat/?preview=1`. This preview calls an administrator-protected API and includes draft page content and unpublished records; visitors without an administrator session cannot access it. The regular `/ghie-umat/` URL only shows published content and displays a setup message until publication. Use **Publish changes** only after reviewing the draft, image URLs, and Drive sharing settings. **Unpublish page** hides the welcome page and its executive/event APIs without deleting the saved content.

@@ -10,7 +10,11 @@ const AUDIT_ACTIONS = [
   'session.create', 'session.revoke',
   'points.award', 'points.bulk_award', 'points.reverse', 'points.correct',
   'leaderboard.publish', 'leaderboard.unpublish', 'leaderboard.schedule', 'leaderboard.settings.update',
-  'settings.update', 'auth.login_failed', 'export.run',
+  'settings.update', 'registration.fees.update', 'registration.payment.success',
+  'welcome.settings.update', 'welcome.publish', 'welcome.unpublish',
+  'welcome.executive.create', 'welcome.executive.update', 'welcome.executive.delete',
+  'welcome.event.create', 'welcome.event.update', 'welcome.event.delete',
+  'auth.login_failed', 'export.run',
   'admin.create', 'admin.disable', 'admin.enable', 'admin.reset_reference',
 ];
 

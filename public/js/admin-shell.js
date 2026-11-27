@@ -9,6 +9,7 @@ const adminNav = [
   ['Reports', '/admin/reports.html'],
   ['Settings', '/admin/settings.html'],
   ['Activities', '/admin/activities.html'],
+  ['Welcome Page Settings', '/admin/welcome-page.html'],
   ['QR sessions', '/admin/qr-sessions.html'],
 ];
 

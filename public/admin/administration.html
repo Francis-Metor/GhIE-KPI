@@ -3,5 +3,37 @@
 <title>Administration | ClubPoint</title><link rel="stylesheet" href="/css/tokens.css" /><link rel="stylesheet" href="/css/base.css" /></head>
 <body><div id="adminShell"></div><main class="page"><div class="page-heading"><p class="eyebrow">Access</p><h1>Administration</h1><p class="muted">Manage administrator accounts and access.</p></div>
 <section class="card"><h2>Administrators</h2><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody id="adminRows"></tbody></table></section>
+<section class="card">
+  <h2>Member registration fees</h2>
+  <p class="muted">Fees are charged in Ghana Cedis (GHS). Other and undisclosed gender selections use the female fee.</p>
+  <div class="form-grid">
+    <form id="maleFeeForm"><label>Male applicant fee (GHS)<input name="maleFee" type="number" min="0" step="0.01" required /></label><button type="submit">Save male fee</button></form>
+    <form id="femaleFeeForm"><label>Female applicant fee (GHS)<input name="femaleFee" type="number" min="0" step="0.01" required /></label><button type="submit">Save female fee</button></form>
+  </div>
+  <form id="feeEnabledForm">
+    <label class="fee-toggle"><input id="feesEnabled" type="checkbox" /> Accept new paid registrations</label>
+    <button type="submit">Save payment availability</button>
+  </form>
+  <p id="feeUpdated" class="small muted"></p>
+  <p id="feeMsg" class="msg" role="status"></p>
+</section>
+<section class="card">
+  <h2>Registration payments</h2>
+  <form id="paymentFilterForm" class="form-grid">
+    <label>Search applicant or reference<input name="q" type="search" maxlength="100" /></label>
+    <label>Payment status<select name="status"><option value="">All statuses</option><option>pending</option><option>success</option><option>failed</option><option>abandoned</option><option>reversed</option></select></label>
+    <button type="submit">Filter payments</button>
+  </form>
+  <p id="paymentListMsg" class="msg" role="status"></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Applicant</th><th>Email</th><th>Gender</th><th>Fee</th><th>Reference</th><th>Status</th><th>Payment date</th><th>Member account</th></tr></thead>
+    <tbody id="registrationPaymentRows"></tbody>
+  </table></div>
+  <div class="form-grid">
+    <button id="paymentsPrevious" type="button" class="quiet">Previous</button>
+    <p id="paymentsPage" class="small muted" aria-live="polite"></p>
+    <button id="paymentsNext" type="button" class="quiet">Next</button>
+  </div>
+</section>
 <section class="card"><h2>Add an administrator</h2><form id="addForm" class="form-grid"><label>Name<input name="displayName" /></label><label>Email<input type="email" name="email" required /></label><label>Reference number<input type="password" name="reference" required minlength="6" /></label><button type="submit">Add administrator</button></form><p id="msg" class="msg" role="status"></p></section>
-</main><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>
+</main><style>.fee-toggle { display: flex; align-items: center; gap: .5rem; } .fee-toggle input { width: auto; margin: 0; }</style><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Member registration | ClubPoint</title>
+  <title>Member registration </title>
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/base.css" />
   <style>
@@ -14,12 +14,12 @@
   </style>
 </head>
 <body>
-  <header class="top"><a class="brand" href="/">GhIE-UMaT KPI</a><a class="member-nav-link" href="/auth/login.html">Member sign in</a></header>
+  <header class="top"><a class="brand" href="/">GhIE-UMaT</a><a class="member-nav-link" href="/auth/login.html">Member sign in</a></header>
   <main class="registration">
     <div class="card">
       <p class="eyebrow">GhIE-UMaT Chapter</p>
       <h1>Member registration</h1>
-      <p class="muted">Create your member record. Your student reference number will be used to sign in.</p>
+      <p class="muted">Complete your registration and pay the applicable fee to activate your member account.</p>
       <form id="registrationForm">
         <div class="registration-grid">
           <label>Full name<input name="fullName" autocomplete="name" required /></label>
@@ -35,8 +35,9 @@
           <label>Programme of study<input name="programmeOfStudy" required /></label>
           <label>Profile photo (straight, front-facing passport photo)<input name="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
         </div>
+        <p id="registrationFee" class="muted" role="status">Loading current registration fee...</p>
         <img id="photoPreview" class="photo-preview" alt="Profile photo preview" hidden />
-        <button type="submit">Register member</button>
+        <button type="submit" disabled>Continue to secure payment</button>
         <p id="registrationMsg" class="msg" role="status"></p>
       </form>
     </div>

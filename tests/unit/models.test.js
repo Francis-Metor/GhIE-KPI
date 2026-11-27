@@ -12,10 +12,12 @@ const bad = async (doc, p) => assert.ok((await paths(doc)).includes(p), `expecte
 const good = async (doc) => assert.deepEqual(await paths(doc), []);
 const snapshot = { criterion: oid(), criterionName: 'Key contribution', category: oid(), categoryName: 'Leadership', awardMethod: 'manual', points: 10 };
 
-test('all 14 collections use the expected names', async () => {
+test('all collections use the expected names', async () => {
   assert.deepEqual(M.all.map((m) => m.collection.name).sort(), [
     'activities', 'attendanceRecords', 'attendanceSessions', 'auditLogs', 'categories', 'criteria',
-    'importHistory', 'loginThrottles', 'members', 'pointTransactions', 'publicationSettings', 'systemSettings', 'users', 'venues']);
+    'eventGalleries', 'executiveProfiles',
+    'importHistory', 'loginThrottles', 'members', 'pointTransactions', 'publicationSettings', 'registrationApplications',
+    'registrationFeeSettings', 'registrationPayments', 'systemSettings', 'users', 'venues', 'welcomePageSettings']);
 });
 
 test('Member normalizes ID and name, and validates email', async () => {
@@ -31,6 +33,62 @@ test('Member normalizes ID and name, and validates email', async () => {
 test('Member accounts must link to a member record', async () => {
   await bad(new M.User({ email: 'a@b.co', role: 'member' }), 'member');
   await good(new M.User({ email: 'a@b.co', role: 'admin' }));
+});
+
+test('registration payment records use integer pesewas and pending applications are not members', async () => {
+  const settings = new M.RegistrationFeeSettings();
+  assert.equal(settings.maleFee, undefined);
+  assert.equal(settings.currency, 'GHS');
+  await good(new M.RegistrationFeeSettings({ maleFee: 23000, femaleFee: 24000 }));
+  await bad(new M.RegistrationFeeSettings({ maleFee: 230.5, femaleFee: 24000 }), 'maleFee');
+  const application = new M.RegistrationApplication({
+    registrationData: {
+      memberId: 'A-1', fullName: 'Ama Mensah', gender: 'female', regionOfBirth: 'Ashanti',
+      email: 'ama@example.com', phone: '0240000000', whatsappPhone: '0240000000',
+      institution: 'UMaT', yearOfAdmission: 2020, certificationType: 'BSC',
+      programmeOfStudy: 'Engineering', department: 'Engineering',
+      profileImageUrl: 'data:image/jpeg;base64,abc', memberType: 'non-executive', status: 'active',
+    },
+    amount: 24000,
+    currency: 'GHS',
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
+  });
+  assert.equal(application.status, 'pending');
+  await good(application);
+  assert.equal(application.emailNormalized, 'ama@example.com');
+  const payment = new M.RegistrationPayment({
+    application: application._id,
+    reference: 'cp_unit_test',
+    applicantEmail: 'ama@example.com',
+    gender: 'female',
+    amount: 24000,
+    currency: 'GHS',
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
+  });
+  assert.equal(payment.status, 'pending');
+  await good(payment);
+  for (const status of ['pending', 'success', 'failed', 'abandoned', 'reversed']) {
+    const candidate = new M.RegistrationPayment({
+      application: application._id,
+      reference: `cp_${status}`,
+      applicantEmail: 'ama@example.com',
+      gender: 'female',
+      amount: 24000,
+      currency: 'GHS',
+      feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
+      status,
+    });
+    await good(candidate);
+  }
+});
+
+test('pending registration applications reserve both member ID and email', () => {
+  const indexes = M.RegistrationApplication.schema.indexes();
+  assert.ok(indexes.some(([fields, options]) =>
+    fields.memberIdNormalized === 1 && options.unique === true));
+  assert.ok(indexes.some(([fields, options]) =>
+    fields.emailNormalized === 1 && options.unique === true &&
+    options.partialFilterExpression.status === 'pending'));
 });
 
 test('Venue defaults to 500 m and rejects bad coordinates or radius', async () => {

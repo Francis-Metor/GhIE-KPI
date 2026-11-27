@@ -12,12 +12,21 @@ const AuditLog = require('./AuditLog');
 const ImportHistory = require('./ImportHistory');
 const SystemSetting = require('./SystemSetting');
 const LoginThrottle = require('./LoginThrottle');
+const RegistrationFeeSettings = require('./RegistrationFeeSettings');
+const RegistrationApplication = require('./RegistrationApplication');
+const RegistrationPayment = require('./RegistrationPayment');
+const WelcomePageSettings = require('./WelcomePageSettings');
+const ExecutiveProfile = require('./ExecutiveProfile');
+const EventGallery = require('./EventGallery');
 
 const all = [Member, User, Category, Criterion, Venue, Activity, AttendanceSession, AttendanceRecord,
-  PointTransaction, PublicationSetting, AuditLog, ImportHistory, SystemSetting, LoginThrottle];
+  PointTransaction, PublicationSetting, AuditLog, ImportHistory, SystemSetting, LoginThrottle,
+  RegistrationFeeSettings, RegistrationApplication, RegistrationPayment,
+  WelcomePageSettings, ExecutiveProfile, EventGallery];
 
 module.exports = {
   Member, User, Category, Criterion, Venue, Activity, AttendanceSession, AttendanceRecord,
   PointTransaction, PublicationSetting, AuditLog, ImportHistory, SystemSetting, LoginThrottle,
-  all,
+  RegistrationFeeSettings, RegistrationApplication, RegistrationPayment,
+  WelcomePageSettings, ExecutiveProfile, EventGallery, all,
 };

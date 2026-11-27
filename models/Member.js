@@ -21,6 +21,7 @@ const memberSchema = new mongoose.Schema(
     certificationType: { type: String, trim: true, enum: ['', 'BSC', 'Diploma', 'MPhil'] },
     programmeOfStudy: { type: String, trim: true, default: '' },
     profileImageUrl: { type: String, trim: true, validate: [urlOk, 'Profile image must be an http(s) URL.'] },
+    registrationApplication: { type: mongoose.Schema.Types.ObjectId, ref: 'RegistrationApplication' },
     memberType: { type: String, enum: ['executive', 'non-executive'], default: 'executive', index: true },
     status: { type: String, enum: ['active', 'inactive'], default: 'active', index: true },
     deactivatedAt: Date,
@@ -29,6 +30,7 @@ const memberSchema = new mongoose.Schema(
 );
 
 memberSchema.index({ department: 1, status: 1 });
+memberSchema.index({ registrationApplication: 1 }, { unique: true, sparse: true });
 
 // Runs on save()/create()/validate(). Updates made with updateOne/bulkWrite skip this hook,
 // so build those payloads with Member.withNormalized().

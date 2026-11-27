@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Welcome Page Settings | ClubPoint</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/welcome-page-admin.css" />
+</head>
+<body>
+  <div id="adminShell"></div>
+  <main class="page">
+    <div class="page-heading">
+      <p class="eyebrow">Public content</p>
+      <h1>Welcome Page Settings</h1>
+      <p class="muted">Manage the published GhIE-UMaT welcome page. Draft edits stay private until you publish them.</p>
+    </div>
+    <nav class="welcome-tabs" aria-label="Welcome page settings sections" role="tablist">
+      <button type="button" class="active" id="tab-general" role="tab" aria-selected="true" aria-controls="panel-general" data-panel="panel-general">General / Branding</button>
+      <button type="button" id="tab-about" role="tab" aria-selected="false" aria-controls="panel-about" data-panel="panel-about">About GhIE-UMaT</button>
+      <button type="button" id="tab-executives" role="tab" aria-selected="false" aria-controls="panel-executives" data-panel="panel-executives">Executive Management</button>
+      <button type="button" id="tab-events" role="tab" aria-selected="false" aria-controls="panel-events" data-panel="panel-events">Events and Gallery</button>
+      <button type="button" id="tab-publishing" role="tab" aria-selected="false" aria-controls="panel-publishing" data-panel="panel-publishing">Preview and Publishing</button>
+    </nav>
+    <p id="welcomePageMsg" class="msg" role="status" aria-live="polite"></p>
+
+    <form id="contentForm" class="welcome-panel">
+      <section id="panel-general" class="card" role="tabpanel" aria-labelledby="tab-general">
+        <h2>General / Branding</h2>
+        <p class="muted small">Use photographs hosted at a public HTTPS image URL. The application does not currently have persistent image upload storage.</p>
+        <div class="welcome-form-grid">
+          <label>Chapter name<input name="branding.chapterName" maxlength="100" required /></label>
+          <label>Chapter logo image URL<input name="branding.logoUrl" type="url" placeholder="https://…" /></label>
+          <label>Welcome heading<input name="hero.heading" maxlength="140" required /></label>
+          <label>Welcome subtitle<input name="hero.subtitle" maxlength="240" /></label>
+          <label class="wide">Welcome description<textarea name="hero.description" rows="4" maxlength="2000" required></textarea></label>
+          <label>Hero background image URL<input name="hero.backgroundImageUrl" type="url" placeholder="https://…" /></label>
+          <label>Background image description<input name="hero.backgroundImageAlt" maxlength="200" /></label>
+          <label>Featured image URL<input name="hero.featuredImageUrl" type="url" placeholder="https://…" /></label>
+          <label>Featured image description<input name="hero.featuredImageAlt" maxlength="200" /></label>
+          <label>Primary button text<input name="hero.primaryButtonText" maxlength="60" /></label>
+          <label>Primary button link<input name="hero.primaryButtonUrl" placeholder="#about or https://…" /></label>
+          <label>Secondary button text<input name="hero.secondaryButtonText" maxlength="60" /></label>
+          <label>Secondary button link<input name="hero.secondaryButtonUrl" placeholder="#executives or https://…" /></label>
+          <label>Contact email<input name="contact.email" type="email" maxlength="254" /></label>
+          <label>Contact phone<input name="contact.phone" type="tel" maxlength="40" /></label>
+          <label class="wide">Location<input name="contact.location" maxlength="240" /></label>
+          <label>Facebook URL<input name="socialLinks.facebook" type="url" /></label>
+          <label>Instagram URL<input name="socialLinks.instagram" type="url" /></label>
+          <label>LinkedIn URL<input name="socialLinks.linkedin" type="url" /></label>
+          <label>YouTube URL<input name="socialLinks.youtube" type="url" /></label>
+          <label>Website URL<input name="socialLinks.website" type="url" /></label>
+        </div>
+        <button type="submit">Save draft</button>
+      </section>
+
+      <section id="panel-about" class="card" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <h2>About GhIE-UMaT</h2>
+        <p class="muted small">Only enter institutional information that has been verified by the chapter.</p>
+        <div class="welcome-form-grid">
+          <label class="wide">About the Ghana Institution of Engineering<textarea name="about.ghie" rows="4" maxlength="3000"></textarea></label>
+          <label class="wide">About the GhIE-UMaT chapter<textarea name="about.chapter" rows="4" maxlength="3000"></textarea></label>
+          <label class="wide">Institutional information<textarea name="about.institutionalInformation" rows="3" maxlength="3000"></textarea></label>
+          <label>Mission<textarea name="about.mission" rows="4" maxlength="2000"></textarea></label>
+          <label>Vision<textarea name="about.vision" rows="4" maxlength="2000"></textarea></label>
+          <label class="wide">Objectives (one per line)<textarea name="about.objectives" rows="5" placeholder="Add verified objectives, one per line"></textarea></label>
+          <label class="wide">Affiliations or external links (one per line: Name | https://…)
+            <textarea name="about.affiliations" rows="4" placeholder="Only add verified affiliations"></textarea>
+          </label>
+        </div>
+        <button type="submit">Save draft</button>
+      </section>
+    </form>
+
+    <section id="panel-executives" class="card welcome-panel" role="tabpanel" aria-labelledby="tab-executives" hidden>
+      <div class="section-heading">
+        <div><h2>Executive Management</h2><p class="muted small">Add only confirmed office holders. Profile changes become public when marked published.</p></div>
+        <button type="button" id="resetExecutive" class="quiet">Clear form</button>
+      </div>
+      <form id="executiveForm">
+        <div class="welcome-form-grid">
+          <label>Full name<input name="fullName" maxlength="120" required /></label>
+          <label>Official position<input name="position" maxlength="120" required /></label>
+          <label class="wide">Biography<textarea name="biography" rows="4" maxlength="2000"></textarea></label>
+          <label class="wide">Academic / professional background<textarea name="background" rows="3" maxlength="2000"></textarea></label>
+          <label>Achievements (one per line)<textarea name="achievements" rows="3"></textarea></label>
+          <label>Responsibilities (one per line)<textarea name="responsibilities" rows="3"></textarea></label>
+          <label>Photograph URL<input name="photographUrl" type="url" placeholder="https://…" /></label>
+          <label>Photograph description<input name="photographAlt" maxlength="200" /></label>
+          <label>Portfolio URL<input name="portfolioUrl" type="url" /></label>
+          <label>LinkedIn URL<input name="socialLinks.linkedin" type="url" /></label>
+          <label>Other professional website<input name="socialLinks.website" type="url" /></label>
+          <label>Display order<input name="displayOrder" type="number" min="0" max="10000" value="0" /></label>
+        </div>
+        <fieldset class="welcome-checks">
+          <label><input name="isActive" type="checkbox" checked /> Active profile</label>
+          <label><input name="isPublished" type="checkbox" /> Publish this profile</label>
+        </fieldset>
+        <button type="submit">Save executive</button>
+      </form>
+      <div id="executiveRows" class="welcome-record-list" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-events" class="card welcome-panel" role="tabpanel" aria-labelledby="tab-events" hidden>
+      <div class="section-heading">
+        <div><h2>Events and Gallery</h2><p class="muted small">Add selected photo URLs only. Google Drive folders must be viewable by your intended audience.</p></div>
+        <button type="button" id="resetEvent" class="quiet">Clear form</button>
+      </div>
+      <form id="eventForm">
+        <div class="welcome-form-grid">
+          <label>Event title<input name="title" maxlength="160" required /></label>
+          <label>Event category<input name="category" maxlength="80" /></label>
+          <label>Event date<input name="eventDate" type="date" /></label>
+          <label>Location<input name="location" maxlength="240" /></label>
+          <label class="wide">Description<textarea name="description" rows="4" maxlength="3000"></textarea></label>
+          <label>Cover photograph URL<input name="coverImageUrl" type="url" placeholder="https://…" /></label>
+          <label>Cover photograph description<input name="coverImageAlt" maxlength="200" /></label>
+          <label class="wide">Sample photographs (up to 8; one per line: image URL | description)
+            <textarea name="sampleImages" rows="5" placeholder="https://… | Engineers at the event"></textarea>
+          </label>
+          <label class="wide">Google Drive folder URL<input name="googleDriveUrl" type="url" placeholder="https://drive.google.com/drive/folders/…" /></label>
+          <label>Registration URL<input name="registrationUrl" type="url" /></label>
+          <label>More information URL<input name="informationUrl" type="url" /></label>
+          <label>Display order<input name="displayOrder" type="number" min="0" max="10000" value="0" /></label>
+        </div>
+        <fieldset class="welcome-checks">
+          <label><input name="isPublished" type="checkbox" /> Publish this event</label>
+        </fieldset>
+        <button type="submit">Save event</button>
+      </form>
+      <div id="eventRows" class="welcome-record-list" aria-live="polite"></div>
+    </section>
+
+    <section id="panel-publishing" class="card welcome-panel" role="tabpanel" aria-labelledby="tab-publishing" hidden>
+      <h2>Preview and Publishing</h2>
+      <p>Saving a draft does not publish it. Publish only after reviewing the content and checking public image and Drive permissions.</p>
+      <p><strong>Current status:</strong> <span id="publicationStatus">Loading…</span></p>
+      <p><strong>Last modified:</strong> <span id="updatedAt">—</span></p>
+      <p><strong>Modified by:</strong> <span id="updatedBy">—</span></p>
+      <p><strong>Last published:</strong> <span id="publishedAt">—</span></p>
+      <p><strong>Published by:</strong> <span id="publishedBy">—</span></p>
+      <div class="welcome-publish-actions">
+        <a class="button-link" href="/ghie-umat/?preview=1" target="_blank" rel="noopener noreferrer">Preview draft page</a>
+        <button type="button" id="saveDraft">Save draft</button>
+        <button type="button" id="publishPage">Publish changes</button>
+        <button type="button" id="unpublishPage" class="quiet">Unpublish page</button>
+      </div>
+    </section>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/admin-shell.js"></script>
+  <script src="/js/welcome-page-admin.js"></script>
+</body>
+</html>

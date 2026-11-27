@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Registration payment</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">GhIE-UMaT</a></header>
+  <main class="narrow">
+    <section class="card">
+      <p class="eyebrow">Member registration</p>
+      <h1 id="paymentTitle">Checking payment</h1>
+      <p id="paymentMessage" class="msg" role="status">Verifying the transaction securely...</p>
+      <p id="paymentDetails" class="small muted"></p>
+      <button id="retryCheck" type="button" hidden>Check payment again</button>
+      <button id="retryPayment" type="button" hidden>Try payment again</button>
+      <p id="paymentLinks" hidden><a href="/member/register.html">Return to registration</a></p>
+    </section>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/member-payment-result.js"></script>
+</body>
+</html>

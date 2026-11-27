@@ -1,0 +1,364 @@
+process.env.PAYSTACK_SECRET_KEY = 'sk_test_controlled';
+process.env.PAYSTACK_WEBHOOK_SECRET = 'whsec_controlled_test_secret';
+process.env.FRONTEND_URL = 'https://clubpoint.test';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const mongoose = require('mongoose');
+mongoose.set('autoIndex', false);
+mongoose.set('autoCreate', false);
+
+const db = require('../../lib/db/connect');
+const transactionUtil = require('../../lib/db/withTransaction');
+const { AuditLog, Member, RegistrationApplication, RegistrationPayment } = require('../../models');
+const paymentService = require('../../services/registration-payment.service');
+const feeService = require('../../services/registration-fee.service');
+
+function fixture() {
+  const member = {
+    _id: 'member-1',
+    memberId: 'ST-001',
+    fullName: 'Ama Mensah',
+    email: 'ama@example.com',
+    gender: 'male',
+    status: 'active',
+  };
+  const registrationData = {
+    memberId: member.memberId,
+    fullName: member.fullName,
+    email: member.email,
+    gender: member.gender,
+    status: 'active',
+    toObject() {
+      return {
+        memberId: this.memberId,
+        fullName: this.fullName,
+        email: this.email,
+        gender: this.gender,
+        status: this.status,
+      };
+    },
+  };
+  const application = {
+    _id: 'application-1',
+    activePayment: 'payment-1',
+    amount: 23000,
+    currency: 'GHS',
+    status: 'pending',
+    registrationData,
+    member: null,
+  };
+  const payment = {
+    _id: 'payment-1',
+    application: application._id,
+    reference: 'cp_controlled_reference',
+    applicantEmail: member.email,
+    gender: member.gender,
+    amount: 23000,
+    currency: 'GHS',
+    status: 'pending',
+  };
+  const transaction = {
+    id: 12345,
+    reference: payment.reference,
+    amount: 23000,
+    currency: 'GHS',
+    status: 'success',
+    customer: { email: payment.applicantEmail },
+    metadata: {
+      registration_id: application._id,
+      registration_payment_id: payment._id,
+    },
+  };
+  return { member, application, payment, transaction };
+}
+
+function queryFor(value, populatedValue = value) {
+  return {
+    session() { return this; },
+    populate: async () => populatedValue,
+    then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); },
+  };
+}
+
+function mockPaymentWorld(t, data) {
+  const { member, application, payment } = data;
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(transactionUtil, 'runInTransaction', async (callback) => callback(null));
+  t.mock.method(RegistrationPayment, 'findOne', async () => payment);
+  t.mock.method(RegistrationPayment, 'findById', () => queryFor(payment));
+  t.mock.method(RegistrationApplication, 'findById', () => {
+    const populated = application.member === member._id
+      ? { ...application, member }
+      : application;
+    return queryFor(application, populated);
+  });
+  t.mock.method(Member, 'findById', async () => member);
+  t.mock.method(global, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ status: true, data: data.transaction }),
+  }));
+  t.mock.method(Member, 'create', async (input) => ({ ...input, _id: member._id }));
+  t.mock.method(Member, 'findOne', async () => member);
+  t.mock.method(RegistrationApplication, 'updateOne', async (filter, update) => {
+    if (update.$set?.status === 'completed') {
+      application.status = 'completed';
+      application.member = update.$set.member;
+      application.completedAt = update.$set.completedAt;
+      delete application.registrationData;
+      return { modifiedCount: 1 };
+    }
+    if (update.$set?.activePayment === null && application.activePayment === payment._id) {
+      application.activePayment = null;
+    }
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(RegistrationPayment, 'findOneAndUpdate', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    return payment;
+  });
+  t.mock.method(RegistrationPayment, 'updateOne', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(AuditLog, 'create', async () => []);
+}
+
+function registrationInput(overrides = {}) {
+  return {
+    memberId: 'ST-001',
+    fullName: 'Ama Mensah',
+    gender: 'female',
+    regionOfBirth: 'Ashanti',
+    email: 'ama@example.com',
+    phone: '0240000000',
+    whatsappPhone: '0240000000',
+    institution: 'UMaT',
+    yearOfAdmission: '2022',
+    certificationType: 'BSC',
+    programmeOfStudy: 'Engineering',
+    profileImageUrl: 'data:image/jpeg;base64,abc=',
+    ...overrides,
+  };
+}
+
+test('new registrations use current prices while pending applications keep their fee snapshot', async (t) => {
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(feeService, 'ensureSettings', async () => ({
+    maleFee: 26000, femaleFee: 27000, currency: 'GHS', isEnabled: true,
+  }));
+  t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
+
+  const memberIdNormalized = Member.withNormalized({ memberId: 'ST-001' }).memberIdNormalized;
+  let created;
+  let existing = null;
+  t.mock.method(RegistrationApplication, 'findOne', async () => existing);
+  t.mock.method(RegistrationApplication, 'create', async (input) => {
+    created = { ...input, _id: 'new-application' };
+    return created;
+  });
+  const fresh = await paymentService.createPendingRegistration(registrationInput());
+  assert.equal(fresh.amount, '270.00');
+  assert.equal(created.amount, 27000);
+  assert.equal(created.status, 'pending');
+
+  const snapshot = { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true };
+  const storedData = {
+    ...registrationInput({ fullName: 'Ama Old', gender: 'male' }),
+    department: 'Engineering',
+    memberType: 'non-executive',
+    status: 'active',
+  };
+  existing = {
+    _id: 'existing-application',
+    memberIdNormalized,
+    emailNormalized: 'ama@example.com',
+    registrationData: storedData,
+    feeSnapshot: snapshot,
+    amount: 23000,
+    currency: 'GHS',
+    status: 'pending',
+    activePayment: null,
+    save: async () => {},
+  };
+  const pending = await paymentService.createPendingRegistration(registrationInput());
+  assert.equal(pending.amount, '240.00');
+  assert.deepEqual(existing.feeSnapshot, snapshot);
+  assert.equal(existing.amount, 24000);
+});
+
+test('checkout initialization sends the saved pesewa amount and applicant email to Paystack', async (t) => {
+  const registration = {
+    ...registrationInput(),
+    department: 'Engineering',
+    memberType: 'non-executive',
+    status: 'active',
+    toObject() {
+      return {
+        memberId: this.memberId,
+        fullName: this.fullName,
+        gender: this.gender,
+        regionOfBirth: this.regionOfBirth,
+        email: this.email,
+        phone: this.phone,
+        whatsappPhone: this.whatsappPhone,
+        institution: this.institution,
+        yearOfAdmission: Number(this.yearOfAdmission),
+        certificationType: this.certificationType,
+        programmeOfStudy: this.programmeOfStudy,
+        department: this.department,
+        profileImageUrl: this.profileImageUrl,
+        memberType: this.memberType,
+        status: this.status,
+      };
+    },
+  };
+  const application = {
+    _id: '0123456789abcdef01234567',
+    registrationData: registration,
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
+    amount: 24000,
+    currency: 'GHS',
+    status: 'pending',
+    activePayment: null,
+  };
+  let initBody;
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(feeService, 'ensureSettings', async () => ({
+    maleFee: 25000, femaleFee: 26000, currency: 'GHS', isEnabled: true,
+  }));
+  t.mock.method(RegistrationApplication, 'findById', async () => application);
+  t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
+  t.mock.method(RegistrationPayment, 'create', async (input) => ({
+    ...input,
+    _id: 'fedcba987654321001234567',
+    createdAt: new Date(),
+    save: async () => {},
+  }));
+  t.mock.method(RegistrationApplication, 'findOneAndUpdate', async (_filter, update) => {
+    application.activePayment = update.$set.activePayment;
+    return application;
+  });
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    initBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        status: true,
+        data: {
+          authorization_url: 'https://checkout.paystack.com/test',
+          access_code: 'controlled-access-code',
+          reference: initBody.reference,
+        },
+      }),
+    };
+  });
+
+  const result = await paymentService.initializePaymentForApplication(application._id, {});
+  assert.equal(initBody.amount, 24000);
+  assert.equal(initBody.currency, 'GHS');
+  assert.equal(initBody.email, 'ama@example.com');
+  assert.equal(result.amount, '240.00');
+  assert.equal(result.accessCode, 'controlled-access-code');
+  assert.equal(application.amount, 24000);
+  assert.equal(global.fetch.mock.calls[0].arguments[0], 'https://api.paystack.co/transaction/initialize');
+});
+
+test('verified Paystack success activates exactly one matching member across repeated verification', async (t) => {
+  const data = fixture();
+  mockPaymentWorld(t, data);
+  const createMember = Member.create;
+  const response = await paymentService.verifyPayment(data.payment.reference);
+  assert.equal(response.status, 'success');
+  assert.equal(response.amount, '230.00');
+  assert.equal(response.reference, data.payment.reference);
+  assert.equal(data.payment.status, 'success');
+  assert.equal(data.application.status, 'completed');
+  assert.equal(
+    global.fetch.mock.calls[0].arguments[0],
+    `https://api.paystack.co/transaction/verify/${data.payment.reference}`
+  );
+  const repeated = await paymentService.verifyPayment(data.payment.reference);
+  assert.equal(repeated.status, 'success');
+  assert.equal(createMember.mock.callCount(), 1);
+});
+
+for (const state of ['pending', 'failed', 'abandoned', 'reversed']) {
+  test(`Paystack ${state} verification does not activate a member`, async (t) => {
+    const data = fixture();
+    data.transaction.status = state;
+    mockPaymentWorld(t, data);
+    const createMember = Member.create;
+    const result = await paymentService.verifyPayment(data.payment.reference);
+    assert.equal(result.status, state);
+    assert.equal(createMember.mock.callCount(), 0);
+    assert.equal(data.payment.status, state === 'pending' ? 'pending' : state);
+    assert.equal(data.application.activePayment, data.payment._id);
+  });
+}
+
+for (const changes of [
+  { reference: 'cp_another_reference' },
+  { amount: 24000 },
+  { currency: 'USD' },
+  { customer: { email: 'other@example.com' } },
+]) {
+  test(`Paystack transaction mismatch (${Object.keys(changes)[0]}) is rejected before activation`, async (t) => {
+    const data = fixture();
+    Object.assign(data.transaction, changes);
+    mockPaymentWorld(t, data);
+    const createMember = Member.create;
+    await assert.rejects(paymentService.verifyPayment(data.payment.reference), /do not match/);
+    assert.equal(createMember.mock.callCount(), 0);
+    assert.equal(data.application.status, 'pending');
+  });
+}
+
+test('duplicate signed charge.success webhooks are awaited and idempotent', async (t) => {
+  const data = fixture();
+  mockPaymentWorld(t, data);
+  const createMember = Member.create;
+  const event = {
+    event: 'charge.success',
+    data: data.transaction,
+  };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(Buffer.concat([Buffer.from(`${timestamp}.`), rawBody]))
+    .digest('hex');
+  const header = `t=${timestamp},v1=whk_test:${signature}`;
+
+  assert.deepEqual(await paymentService.processWebhook(rawBody, header), {
+    received: true, status: 'success', reference: data.payment.reference,
+  });
+  assert.deepEqual(await paymentService.processWebhook(rawBody, header), {
+    received: true, status: 'success', reference: data.payment.reference,
+  });
+  assert.equal(createMember.mock.callCount(), 1);
+});
+
+test('invalid webhook signatures and mismatched registration metadata are rejected', async (t) => {
+  const data = fixture();
+  mockPaymentWorld(t, data);
+  const rawBody = Buffer.from(JSON.stringify({ event: 'charge.success', data: data.transaction }));
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(Buffer.concat([Buffer.from(`${timestamp}.`), rawBody]))
+    .digest('hex');
+  await assert.rejects(
+    paymentService.processWebhook(rawBody, `t=${timestamp},v1=whk_test:${'0'.repeat(128)}`),
+    /Invalid Paystack webhook signature/
+  );
+  data.transaction.metadata.registration_id = 'another-application';
+  const mismatchedBody = Buffer.from(JSON.stringify({ event: 'charge.success', data: data.transaction }));
+  const mismatchSignature = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(Buffer.concat([Buffer.from(`${timestamp}.`), mismatchedBody]))
+    .digest('hex');
+  await assert.rejects(
+    paymentService.processWebhook(mismatchedBody, `t=${timestamp},v1=whk_test:${mismatchSignature}`),
+    /do not match/
+  );
+  assert.equal(data.application.status, 'pending');
+});

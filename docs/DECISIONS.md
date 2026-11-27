@@ -18,7 +18,7 @@
 | 12 | Member accounts are created automatically on first sign-in; an administrator can still disable a member account, and deactivating a member blocks sign-in | Members whose email or reference is missing from the Excel data cannot sign in. |
 | 13 | Sessions: signed token in an HttpOnly, SameSite=Lax cookie (Secure in production), 8 hours by default (`SESSION_HOURS`) | The user is re-loaded from the database on every request. |
 | 14 | Brute-force protection stored in MongoDB (`loginThrottles`, auto-expiring): 5 failures per person and IP, 30 per email, 30 per IP, in 15 minutes | Works on Vercel, where in-memory counters do not. Stores hashes only. |
-| 15 | CSRF protection: writes must be JSON and, if an Origin header is sent, it must match the site | `middleware/csrfGuard.js` |
+| 15 | CSRF protection: writes must be JSON and, if an Origin header is sent, it must match the site; only `POST /api/webhooks/paystack` bypasses CSRF and instead requires Paystack's timestamped raw-body HMAC signature | `middleware/csrfGuard.js`, `server.js` |
 
 ### Known limitation of the chosen sign-in method
 

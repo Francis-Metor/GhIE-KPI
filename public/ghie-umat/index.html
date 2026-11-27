@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Welcome to the GhIE-UMaT student chapter." />
+  <title>GhIE-UMaT</title>
+  <link rel="stylesheet" href="/css/welcome-page.css" />
+</head>
+<body>
+  <header class="welcome-header">
+    <a class="welcome-brand" href="#home" aria-label="GhIE-UMaT home">
+      <img id="chapterLogo" alt="" hidden />
+      <span id="chapterName">GhIE-UMaT</span>
+    </a>
+    <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="welcomeNav" aria-label="Open navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <nav id="welcomeNav" class="welcome-nav" aria-label="Main navigation">
+      <a href="#home">Home</a>
+      <a href="#about">About Us</a>
+      <a href="#executives">Executives</a>
+      <a href="#events">Events</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </header>
+  <main>
+    <section id="home" class="hero">
+      <img id="heroBackground" class="hero-background" alt="" hidden />
+      <div class="hero-shade"></div>
+      <div class="hero-content">
+        <p class="hero-kicker">Ghana Institution of Engineering · UMaT Student Chapter</p>
+        <h1 id="heroHeading">Welcome to GhIE-UMaT</h1>
+        <p id="heroSubtitle" class="hero-subtitle"></p>
+        <p id="heroDescription" class="hero-description"></p>
+        <div id="heroActions" class="hero-actions"></div>
+      </div>
+      <figure id="featuredFigure" class="hero-featured" hidden>
+        <img id="heroFeatured" alt="" />
+      </figure>
+    </section>
+
+    <div id="pageNotice" class="page-notice" role="status" aria-live="polite" hidden></div>
+
+    <section id="about" class="page-section about-section">
+      <div class="section-intro">
+        <p class="section-kicker">Our institution</p>
+        <h2>About GhIE-UMaT</h2>
+      </div>
+      <div id="aboutCards" class="about-grid"></div>
+      <div id="missionVision" class="mission-grid"></div>
+      <div id="objectivesWrap" class="objectives-wrap" hidden>
+        <h3>Our Objectives</h3>
+        <ul id="objectivesList" class="objectives-list"></ul>
+      </div>
+      <div id="affiliations" class="affiliations" hidden></div>
+    </section>
+
+    <section id="executives" class="page-section section-alt">
+      <div class="section-intro">
+        <p class="section-kicker">Leadership</p>
+        <h2>Meet Our Executives</h2>
+        <p>Get to know the people serving the chapter.</p>
+      </div>
+      <div id="executiveGrid" class="executive-grid"></div>
+    </section>
+
+    <section id="events" class="page-section">
+      <div class="section-intro">
+        <p class="section-kicker">Learn · Connect · Build</p>
+        <h2>Our Events and Activities</h2>
+      </div>
+      <div class="event-columns">
+        <div>
+          <h3>Upcoming and featured</h3>
+          <div id="upcomingEvents" class="event-grid"></div>
+        </div>
+        <div>
+          <h3>Past events</h3>
+          <div id="pastEvents" class="event-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="gallery" class="page-section section-alt">
+      <div class="section-intro">
+        <p class="section-kicker">Chapter life</p>
+        <h2>Moments at GhIE-UMaT</h2>
+        <p>Selected photographs from published chapter events.</p>
+      </div>
+      <div id="galleryGrid" class="gallery-grid"></div>
+    </section>
+  </main>
+  <footer id="contact" class="welcome-footer">
+    <div class="footer-main">
+      <div>
+        <p class="section-kicker">Stay connected</p>
+        <h2 id="footerChapterName">GhIE-UMaT</h2>
+        <p id="footerLocation"></p>
+      </div>
+      <div id="contactDetails" class="contact-details"></div>
+      <nav id="socialLinks" class="social-links" aria-label="Social media"></nav>
+    </div>
+    <p class="footer-bottom">Ghana Institution of Engineering · University of Mines and Technology Student Chapter</p>
+  </footer>
+
+  <dialog id="executiveDialog" class="profile-dialog" aria-labelledby="profileName">
+    <button type="button" class="dialog-close" data-close-profile aria-label="Close profile">Close</button>
+    <div id="profileContent"></div>
+  </dialog>
+  <dialog id="lightbox" class="lightbox" aria-label="Photograph viewer">
+    <button type="button" class="dialog-close" data-close-lightbox aria-label="Close photograph">Close</button>
+    <img id="lightboxImage" alt="" />
+    <p id="lightboxCaption"></p>
+  </dialog>
+  <script src="/js/welcome-page.js"></script>
+</body>
+</html>

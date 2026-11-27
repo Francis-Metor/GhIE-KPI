@@ -1,6 +1,4 @@
-const db = require('../lib/db/connect');
 const { HttpError } = require('../lib/http');
-const { Member, AuditLog } = require('../models');
 
 const REQUIRED = [
   ['fullName', 'Full name'],
@@ -19,17 +17,7 @@ const REQUIRED = [
 
 const cleanText = (value) => String(value ?? '').trim();
 
-function publicMember(member) {
-  return {
-    id: String(member._id),
-    memberId: member.memberId,
-    fullName: member.fullName,
-  };
-}
-
-async function registerMember(input) {
-  await db.connectDB();
-
+function prepareRegistration(input) {
   const memberId = cleanText(input.memberId);
   const data = {
     memberId,
@@ -69,29 +57,7 @@ async function registerMember(input) {
   }
   if (data.profileImageUrl.length > 2800000) throw new HttpError(400, 'Profile photo must be smaller than 2 MB.');
 
-  const existing = await Member.findOne({
-    $or: [{ memberIdNormalized: Member.withNormalized({ memberId }).memberIdNormalized }, { email: data.email }],
-  }).select('_id').lean();
-  if (existing) throw new HttpError(409, 'A member with this student reference number or email is already registered.');
-
-  let member;
-  try {
-    member = await Member.create(data);
-  } catch (error) {
-    if (error?.code === 11000) throw new HttpError(409, 'A member with this student reference number is already registered.');
-    if (error?.name === 'ValidationError') throw new HttpError(400, Object.values(error.errors).map((item) => item.message).join(' '));
-    throw error;
-  }
-
-  await AuditLog.create({
-    actorRole: 'system',
-    action: 'member.create',
-    targetType: 'Member',
-    targetId: member._id,
-    summary: `Member ${member.memberId} registered online`,
-  }).catch(() => {});
-
-  return publicMember(member);
+  return data;
 }
 
-module.exports = { registerMember };
+module.exports = { prepareRegistration };
