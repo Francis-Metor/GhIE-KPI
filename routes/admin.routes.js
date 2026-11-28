@@ -8,6 +8,7 @@ const registrationPaymentAdminService = require('../services/registration-paymen
 
 router.use(requireRole('admin'));
 router.use('/welcome-page', require('./admin-welcome-page.routes'));
+router.use('/member-documents', require('./admin-member-documents.routes'));
 
 router.get('/registration-fees', asyncHandler(async (req, res) => {
   res.json(await registrationFeeService.getAdminSettings());

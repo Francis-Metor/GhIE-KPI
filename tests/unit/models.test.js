@@ -15,8 +15,8 @@ const snapshot = { criterion: oid(), criterionName: 'Key contribution', category
 test('all collections use the expected names', async () => {
   assert.deepEqual(M.all.map((m) => m.collection.name).sort(), [
     'activities', 'attendanceRecords', 'attendanceSessions', 'auditLogs', 'categories', 'criteria',
-    'eventGalleries', 'executiveProfiles',
-    'importHistory', 'loginThrottles', 'members', 'pointTransactions', 'publicationSettings', 'registrationApplications',
+    'eventGalleries', 'executiveProfiles', 'importHistory', 'loginThrottles', 'memberDocuments',
+    'members', 'pointTransactions', 'publicationSettings', 'registrationApplications',
     'registrationFeeSettings', 'registrationPayments', 'systemSettings', 'users', 'venues', 'welcomePageSettings']);
 });
 

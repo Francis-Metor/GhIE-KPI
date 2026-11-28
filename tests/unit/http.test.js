@@ -6,12 +6,13 @@ mongoose.set('autoIndex', false);
 mongoose.set('autoCreate', false);
 
 const db = require('../../lib/db/connect');
-const { User } = require('../../models');
+const { Member, User } = require('../../models');
 const { signSession } = require('../../lib/auth/session');
 const registrationFeeService = require('../../services/registration-fee.service');
 const registrationPaymentService = require('../../services/registration-payment.service');
 const registrationPaymentAdminService = require('../../services/registration-payment-admin.service');
 const welcomePageService = require('../../services/welcome-page.service');
+const memberDocumentService = require('../../services/member-document.service');
 const app = require('../../server');
 
 let server, base;
@@ -33,7 +34,7 @@ const stubUser = (user) => test.mock.method(User, 'findById', () => ({ populate:
 const tokenFor = (role) => signSession({ _id: 'u1', role });
 
 test('protected routes reject signed-out requests', async () => {
-  for (const path of ['/api/member/me', '/api/member/portal', '/api/admin/admins', '/api/admin/registration-fees', '/api/admin/registration-payments', '/api/admin/analytics', '/api/admin/reports/attendance', '/api/admin/settings', '/api/auth/me']) {
+  for (const path of ['/api/member/me', '/api/member/portal', '/api/member/documents', '/api/member/documents/e-card', '/api/member/documents/certificate', '/api/admin/admins', '/api/admin/registration-fees', '/api/admin/registration-payments', '/api/admin/analytics', '/api/admin/reports/attendance', '/api/admin/settings', '/api/auth/me']) {
     assert.equal((await call(path)).status, 401, path);
   }
 });
@@ -68,6 +69,32 @@ test('a member cannot reach admin routes, and an admin cannot reach member route
   stubUser({ _id: 'u1', role: 'admin', status: 'active' });
   assert.equal((await call('/api/member/me', { token: tokenFor('admin') })).status, 403);
   test.mock.restoreAll(); test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('member document downloads are authenticated and always scoped to the signed-in member', async () => {
+  assert.equal((await call('/api/member/documents/e-card?memberId=other')).status, 401);
+
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({ _id: 'u1', role: 'admin', status: 'active' });
+  assert.equal((await call('/api/member/documents/e-card', { token: tokenFor('admin') })).status, 403);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({ _id: 'u1', role: 'member', status: 'active', member: { _id: 'm1', status: 'active' } });
+  const download = test.mock.method(memberDocumentService, 'getEcardDownload', async (memberId) => ({
+    buffer: Buffer.from('private member card'),
+    contentType: 'application/pdf',
+    fileName: 'GH-001-ecard.pdf',
+    memberId,
+  }));
+  const response = await call('/api/member/documents/e-card?memberId=other', { token: tokenFor('member') });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.match(response.headers.get('content-disposition'), /GH-001-ecard\.pdf/);
+  assert.equal(await response.text(), 'private member card');
+  assert.equal(String(download.mock.calls[0].arguments[0]), 'm1');
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
 });
 
 test('disabled accounts and deactivated members lose access immediately', async () => {

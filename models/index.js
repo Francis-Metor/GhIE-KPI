@@ -18,15 +18,16 @@ const RegistrationPayment = require('./RegistrationPayment');
 const WelcomePageSettings = require('./WelcomePageSettings');
 const ExecutiveProfile = require('./ExecutiveProfile');
 const EventGallery = require('./EventGallery');
+const MemberDocument = require('./MemberDocument');
 
 const all = [Member, User, Category, Criterion, Venue, Activity, AttendanceSession, AttendanceRecord,
   PointTransaction, PublicationSetting, AuditLog, ImportHistory, SystemSetting, LoginThrottle,
   RegistrationFeeSettings, RegistrationApplication, RegistrationPayment,
-  WelcomePageSettings, ExecutiveProfile, EventGallery];
+  WelcomePageSettings, ExecutiveProfile, EventGallery, MemberDocument];
 
 module.exports = {
   Member, User, Category, Criterion, Venue, Activity, AttendanceSession, AttendanceRecord,
   PointTransaction, PublicationSetting, AuditLog, ImportHistory, SystemSetting, LoginThrottle,
   RegistrationFeeSettings, RegistrationApplication, RegistrationPayment,
-  WelcomePageSettings, ExecutiveProfile, EventGallery, all,
+  WelcomePageSettings, ExecutiveProfile, EventGallery, MemberDocument, all,
 };

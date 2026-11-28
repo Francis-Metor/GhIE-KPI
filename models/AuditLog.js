@@ -14,6 +14,7 @@ const AUDIT_ACTIONS = [
   'welcome.settings.update', 'welcome.publish', 'welcome.unpublish',
   'welcome.executive.create', 'welcome.executive.update', 'welcome.executive.delete',
   'welcome.event.create', 'welcome.event.update', 'welcome.event.delete',
+  'member.documents.ecards.bulk_upload', 'member.documents.certificate_template.update',
   'auth.login_failed', 'export.run',
   'admin.create', 'admin.disable', 'admin.enable', 'admin.reset_reference',
 ];

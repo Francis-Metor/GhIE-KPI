@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My documents | ClubPoint</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/member/index.html">ClubPoint</a>
+    <span class="who" id="who"></span>
+    <a class="member-nav-link" href="/member/index.html">My profile</a>
+    <button class="ghost" id="signOut">Sign out</button>
+  </header>
+  <main>
+    <div class="page-heading"><p class="eyebrow">Member portal</p><h1>My documents</h1><p class="muted">Download your e-card and generated certificate.</p></div>
+    <section class="card">
+      <div id="ecardStatus" class="section-heading">
+        <div><h2>E-card</h2><p class="muted">Your personal club e-card.</p></div>
+        <a id="ecardDownload" class="button-link" href="/api/member/documents/e-card" hidden download>Download e-card</a>
+      </div>
+      <p id="ecardUnavailable" class="muted" hidden>Your e-card is not available yet. Contact an administrator if you think this is an error.</p>
+    </section>
+    <section class="card">
+      <div class="section-heading">
+        <div><h2>Certificate</h2><p class="muted">Generated from the current club certificate template.</p></div>
+        <a id="certificateDownload" class="button-link" href="/api/member/documents/certificate" hidden download>Download certificate</a>
+      </div>
+      <p id="certificateUnavailable" class="muted" hidden>Your certificate is not available yet. Contact an administrator if you think this is an error.</p>
+    </section>
+    <p id="documentsError" class="msg err" role="status"></p>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/member-documents.js"></script>
+</body>
+</html>

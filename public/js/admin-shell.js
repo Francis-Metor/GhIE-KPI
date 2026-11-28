@@ -2,6 +2,7 @@ const adminNav = [
   ['Dashboard', '/admin/index.html'],
   ['Administration', '/admin/administration.html'],
   ['Members', '/admin/members.html'],
+  ['Member documents', '/admin/member-documents.html'],
   ['Scoring', '/admin/scoring.html'],
   ['Awards', '/admin/awards.html'],
   ['Analytics', '/admin/analytics.html'],

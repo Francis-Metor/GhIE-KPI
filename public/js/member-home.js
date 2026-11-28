@@ -13,7 +13,10 @@ async function showPublishedLeaderboard() {
 }
 
 function imageUrlForBrowser(value) {
-  if (!value) return '';
+  if (typeof value !== 'string' || !value) return '';
+  if (value.length <= 2800000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/.test(value)) {
+    return value;
+  }
   try {
     const url = new URL(value);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';

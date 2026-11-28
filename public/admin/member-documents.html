@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Member documents | ClubPoint</title><link rel="stylesheet" href="/css/tokens.css" /><link rel="stylesheet" href="/css/base.css" /></head>
+<body><div id="adminShell"></div><main class="page">
+  <div class="page-heading"><p class="eyebrow">Member management</p><h1>Member documents</h1><p class="muted">Upload e-cards and configure the certificate template available in member portals.</p></div>
+  <section class="card">
+    <h2>Bulk upload e-cards</h2>
+    <p class="muted">Upload a ZIP containing one PDF, PNG or JPEG per member. Name each file with that member's ID, such as <code>GH123.pdf</code>. Duplicate IDs and files without a matching member are skipped.</p>
+    <form id="ecardForm">
+      <label>ZIP archive<input id="ecardArchive" type="file" accept=".zip,application/zip" required /></label>
+      <button id="ecardSubmit" type="submit">Upload e-cards</button>
+    </form>
+    <p id="ecardMsg" class="msg" role="status"></p>
+  </section>
+  <section class="card">
+    <h2>Certificate template</h2>
+    <p id="templateStatus" class="muted">Loading current template...</p>
+    <p class="muted">Upload a one-page PDF or a PNG/JPEG background. The member's name and ID are centered over the template. Adjust their vertical positions to match the design.</p>
+    <form id="certificateForm">
+      <label>Template file<input id="certificateTemplate" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" required /></label>
+      <div class="form-grid">
+        <label>Name position from top (%)<input name="nameYPercent" type="number" min="5" max="95" value="50" required /></label>
+        <label>Member ID position from top (%)<input name="memberIdYPercent" type="number" min="5" max="95" value="40" required /></label>
+        <label>Name font size (points)<input name="fontSize" type="number" min="10" max="72" value="28" required /></label>
+      </div>
+      <button id="certificateSubmit" type="submit">Save certificate template</button>
+    </form>
+    <p id="certificateMsg" class="msg" role="status"></p>
+  </section>
+</main>
+<script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-member-documents.js"></script></body></html>
