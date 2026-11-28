@@ -82,10 +82,10 @@ function queryFor(value, populatedValue = value) {
   };
 }
 
-function mockPaymentWorld(t, data) {
+function mockPaymentWorld(t, data, session = null) {
   const { member, application, payment } = data;
   t.mock.method(db, 'connectDB', async () => mongoose);
-  t.mock.method(transactionUtil, 'runInTransaction', async (callback) => callback(null));
+  t.mock.method(transactionUtil, 'runInTransaction', async (callback) => callback(session));
   t.mock.method(RegistrationPayment, 'findOne', async () => payment);
   t.mock.method(RegistrationPayment, 'findById', () => queryFor(payment));
   t.mock.method(RegistrationApplication, 'findById', () => {
@@ -99,7 +99,10 @@ function mockPaymentWorld(t, data) {
     ok: true,
     json: async () => ({ status: true, data: data.transaction }),
   }));
-  t.mock.method(Member, 'create', async (input) => ({ ...input, _id: member._id }));
+  t.mock.method(Member, 'create', async (input) => {
+    if (Array.isArray(input)) return input.map((document) => ({ ...document, _id: member._id }));
+    return { ...input, _id: member._id };
+  });
   t.mock.method(Member, 'findOne', async () => member);
   t.mock.method(RegistrationApplication, 'updateOne', async (filter, update) => {
     if (update.$set?.status === 'completed') {
@@ -122,7 +125,8 @@ function mockPaymentWorld(t, data) {
     Object.assign(payment, update.$set);
     return { modifiedCount: 1 };
   });
-  t.mock.method(AuditLog, 'create', async () => []);
+  const createAudit = t.mock.method(AuditLog, 'create', async () => []);
+  return { createAudit };
 }
 
 function registrationInput(overrides = {}) {
@@ -282,6 +286,18 @@ test('verified Paystack success activates exactly one matching member across rep
   const repeated = await paymentService.verifyPayment(data.payment.reference);
   assert.equal(repeated.status, 'success');
   assert.equal(createMember.mock.callCount(), 1);
+});
+
+test('transactional registration activation creates audit records in ordered mode', async (t) => {
+  const data = fixture();
+  const session = {};
+  const { createAudit } = mockPaymentWorld(t, data, session);
+
+  const result = await paymentService.verifyPayment(data.payment.reference);
+
+  assert.equal(result.status, 'success');
+  assert.equal(createAudit.mock.calls[0].arguments[0].length, 2);
+  assert.deepEqual(createAudit.mock.calls[0].arguments[1], { session, ordered: true });
 });
 
 for (const state of ['pending', 'failed', 'abandoned', 'reversed']) {

@@ -532,7 +532,7 @@ async function finalizePayment(paymentId, transaction) {
         summary: `Member ${member.memberId} registered online after verified payment`,
       });
     }
-    if (session) await AuditLog.create(audits, { session });
+    if (session) await AuditLog.create(audits, { session, ordered: true });
     else await AuditLog.create(audits);
 
     return successResult(payment, member);
