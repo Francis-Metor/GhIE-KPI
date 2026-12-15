@@ -122,23 +122,57 @@ a { color: inherit; }
   .executive-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .about-grid { grid-template-columns: 1fr 1fr; }
 }
-@media (max-width: 620px) {
-  .page-section { padding: 3.75rem 1.1rem; }
-  .hero { min-height: 560px; }
-  .hero-content { padding: 4rem 1.25rem 7rem; }
-  .hero-featured { width: 112px; right: 1.1rem; bottom: 1rem; border-width: 3px; }
-  .about-grid, .mission-grid, .objectives-list, .event-columns, .footer-main { grid-template-columns: 1fr; }
-  .registration-cta { padding: 2.5rem 1.1rem; }
-  .registration-cta-inner { align-items: flex-start; flex-direction: column; gap: 1.25rem; }
-  .executive-grid { grid-template-columns: 1fr 1fr; gap: .65rem; }
-  .executive-info { padding: .75rem; }
-  .executive-info strong { font-size: .9rem; }
-  .executive-info span { font-size: .75rem; }
-  .gallery-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .45rem; }
-  .event-samples { grid-template-columns: repeat(3, minmax(0,1fr)); }
-  .welcome-footer { padding: 2.5rem 1.25rem 1rem; }
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* =====================================================================
+   Animations & finishing touches from the cloned site
+   (AOS-style fade-right / zoom-y-out reveals, tab-card behaviour, hover motion)
+   ===================================================================== */
+
+/* Scroll reveals — only active once welcome-animations.js adds .js-anim, so nothing is ever left invisible */
+html.js-anim [data-reveal]{
+  opacity:0;
+  transition-property:opacity,transform,box-shadow,background-color;
+  transition-duration:700ms,700ms,300ms,300ms;
+  transition-timing-function:cubic-bezier(.25,.46,.45,.94);
 }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+html.js-anim [data-reveal="fade-right"]{transform:translate3d(-10px,0,0)}
+html.js-anim [data-reveal="fade-up"]{transform:translate3d(0,10px,0)}
+html.js-anim [data-reveal="zoom-y-out"]{transform:scaleX(1.03)}
+html.js-anim [data-reveal].is-revealed{opacity:1;transform:none}
+
+/* Event cards behave like the clone's "Activities and Events" tabs */
+.event-grid>*{position:relative;padding-right:4.25rem;cursor:pointer;transition:all .3s ease-in-out}
+.event-grid>*::after{content:"";position:absolute;top:1.25rem;right:1.25rem;width:2rem;height:2rem;border-radius:50%;background:#fff center/.75rem no-repeat;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.event-grid>*:nth-child(3n+1)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.953 4.29a.5.5 0 00-.454-.292H6.14L6.984.62A.5.5 0 006.12.173l-6 7a.5.5 0 00.379.825h5.359l-.844 3.38a.5.5 0 00.864.445l6-7a.5.5 0 00.075-.534z'/%3E%3C/svg%3E")}
+.event-grid>*:nth-child(3n+2)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.854.146a.5.5 0 00-.525-.116l-11 4a.5.5 0 00-.015.934l4.8 1.921 1.921 4.8A.5.5 0 007.5 12h.008a.5.5 0 00.462-.329l4-11a.5.5 0 00-.116-.525z'/%3E%3C/svg%3E")}
+.event-grid>*:nth-child(3n)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.334 8.06a.5.5 0 00-.421-.237 6.023 6.023 0 01-5.905-6c0-.41.042-.82.125-1.221a.5.5 0 00-.614-.586 6 6 0 106.832 8.529.5.5 0 00-.017-.485z'/%3E%3C/svg%3E")}
+
+/* Soft grey circles behind the last section, like the clone's testimonial backdrop */
+#gallery{overflow:hidden}
+#gallery::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(circle at calc(100% - 140px) 12%,#ececec 0 128px,transparent 129px),
+    radial-gradient(circle at 6% 94%,#e4e4e4 0 40px,transparent 41px)}
+#gallery>*{position:relative;z-index:1}
+
+/* Hover motion carried over from the clone */
+.hero-actions>*,.social-links a,.welcome-nav a{transition:background-color .15s,color .15s,box-shadow .15s}
+.hero-actions>*:hover{box-shadow:var(--shadow-lg)}
+.executive-grid img{transition:box-shadow .3s ease-in-out}
+.dialog-close{transition:background-color .15s}
+.profile-dialog[open],.lightbox[open]{animation:dlg .3s cubic-bezier(.25,.46,.45,.94)}
+@keyframes dlg{from{opacity:0;transform:scale(1.03,1)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){html.js-anim [data-reveal]{opacity:1;transform:none}}
+
+/* Mobile menu: open states (aria-expanded, or any common open class on nav/header/body) */
+@media(max-width:1023px){
+  .welcome-header.is-open .welcome-nav,.welcome-header.open .welcome-nav,.welcome-header.nav-open .welcome-nav,
+  body.nav-open .welcome-nav,body.menu-open .welcome-nav,.welcome-nav.is-open{display:flex!important}
+  .welcome-nav{max-height:calc(100vh - 4.5rem);overflow-y:auto}
 }
+.nav-toggle{position:relative;z-index:60;touch-action:manipulation}
+.nav-toggle span{transition:transform .22s ease,opacity .15s ease}
+.nav-toggle[aria-expanded="true"] span:nth-child(1){transform:translateY(7px) rotate(45deg)}
+.nav-toggle[aria-expanded="true"] span:nth-child(2){opacity:0}
+.nav-toggle[aria-expanded="true"] span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}

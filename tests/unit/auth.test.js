@@ -4,6 +4,8 @@ const jwt = require('jsonwebtoken');
 const { hashSecret, verifySecret } = require('../../lib/auth/password');
 const { signSession, verifySession, readSessionCookie, COOKIE_NAME } = require('../../lib/auth/session');
 const { keysFor, LIMITS } = require('../../lib/auth/throttle');
+const { Member, User } = require('../../models');
+const authService = require('../../services/auth.service');
 const csrfGuard = require('../../middleware/csrfGuard');
 const { requireRole } = require('../../middleware/auth');
 
@@ -24,6 +26,23 @@ test('reference numbers are stored as salted hashes that verify correctly', asyn
   assert.equal(await verifySecret('9013422124', a), false);
   assert.equal(await verifySecret('x', 'garbage'), false);
   assert.equal(await verifySecret('x', undefined), false);
+});
+
+test('member login rejects unverified members before creating a user or session', async (t) => {
+  t.mock.method(Member, 'findOne', async () => ({
+    _id: 'member-1',
+    fullName: 'Ama Mensah',
+    isVerified: false,
+  }));
+  const findUser = t.mock.method(User, 'findOne', async () => {
+    throw new Error('Unverified members must not reach user lookup.');
+  });
+
+  await assert.rejects(
+    authService.loginMember({ email: 'ama@example.com', reference: 'ST-001' }),
+    { status: 403, message: 'Please verify your email before logging in.' }
+  );
+  assert.equal(findUser.mock.callCount(), 0);
 });
 
 test('session tokens round-trip and reject tampering, other secrets and other algorithms', () => {

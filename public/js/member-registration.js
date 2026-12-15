@@ -66,7 +66,7 @@ function updateFeeNotice() {
     return;
   }
   const amount = genderInput.value === 'male' ? fees.maleFee : fees.femaleFee;
-  feeNotice.textContent = `Registration fee: GHS ${amount}. Other and undisclosed gender selections use the female fee.`;
+  feeNotice.textContent = `Registration fee: GHS ${amount}..`;
   submit.disabled = false;
 }
 
@@ -92,8 +92,8 @@ photoInput.addEventListener('change', async () => {
     photoInput.value = '';
     return;
   }
-  if (file.size > 2 * 1024 * 1024) {
-    say('Profile photo must be smaller than 2 MB.', false);
+  if (file.size > 5 * 1024 * 1024) {
+    say('Photo must be smaller than 5 MB.', false);
     photoInput.value = '';
     return;
   }

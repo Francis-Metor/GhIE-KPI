@@ -21,7 +21,7 @@ async function verifyPayment() {
     if (result.status === 'success') {
       title.textContent = 'Registration complete';
       message.className = 'msg ok';
-      message.textContent = `Payment confirmed. ${result.member.fullName}, your member account is active. You can now sign in.`;
+      message.textContent = `Payment confirmed. ${result.member.fullName}, your member account is active. Check your email and verify it before signing in.`;
       links.innerHTML = '<a href="/auth/login.html">Go to member sign in</a>';
       links.hidden = false;
       retry.hidden = true;

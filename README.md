@@ -13,6 +13,8 @@ Club attendance, member performance and KPI points management. Full specificatio
 
 In production set `SESSION_SECRET` (see `.env.example`). Members sign in at `/auth/login.html` with the email and reference number (Member ID) from the Excel data; administrators at `/admin/login.html`. For testing, `npm run seed:dev` creates members you can sign in as: email `dev001@clubpoint.local`, reference `DEV-001` (likewise dev002 to dev004).
 
+Email verification uses `APP_URL` (or `FRONTEND_URL`) for the verification link and Brevo's SMTP relay (`smtp-relay.brevo.com`, port `587`) for delivery. Set `SMTP_USER` to your Brevo SMTP login and `SMTP_PASS` to the Brevo SMTP key (not the API key); `SMTP_FROM` is optional. Configure these values in the deployment environment and use HTTPS for `APP_URL` in production. Successful paid registrations send a verification email after the member record is committed. `GET /api/verify-email` verifies a token, while `POST /api/resend-verification` accepts `{ "email": "member@example.com" }` and sends a fresh link when the existing one has expired. Member sign-in requires a verified email address.
+
 ## Commands
 | Command | What it does |
 |---------|--------------|

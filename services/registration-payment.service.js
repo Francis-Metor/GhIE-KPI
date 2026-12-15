@@ -7,11 +7,14 @@ const {
 const db = require('../lib/db/connect');
 const transactionUtil = require('../lib/db/withTransaction');
 const { HttpError } = require('../lib/http');
+const { hashVerificationToken } = require('../lib/verification-token');
+const emailService = require('../lib/email');
 const {
   Member, AuditLog, RegistrationApplication, RegistrationPayment,
 } = require('../models');
 const registrationService = require('./member-registration.service');
 const registrationFeeService = require('./registration-fee.service');
+const emailVerificationService = require('./email-verification.service');
 const INITIALIZATION_STALE_MS = 2 * 60 * 1000;
 const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
 
@@ -413,7 +416,11 @@ function publicMember(member) {
 }
 
 async function finalizePayment(paymentId, transaction) {
-  return transactionUtil.runInTransaction(async (session) => {
+  let verificationEmail;
+  let retryVerificationEmail;
+  const result = await transactionUtil.runInTransaction(async (session) => {
+    verificationEmail = null;
+    retryVerificationEmail = null;
     const paymentQuery = RegistrationPayment.findById(paymentId);
     if (session) paymentQuery.session(session);
     const payment = await paymentQuery;
@@ -435,6 +442,7 @@ async function finalizePayment(paymentId, transaction) {
       const memberQuery = Member.findById(application.member);
       if (session) memberQuery.session(session);
       const member = await memberQuery;
+      if (member?.isVerified !== true) retryVerificationEmail = member?.email;
       return successResult(payment, member);
     }
 
@@ -444,6 +452,7 @@ async function finalizePayment(paymentId, transaction) {
       throw new HttpError(409, 'The payment does not match the active registration attempt.');
     }
     let completedNow = false;
+    let createdMember = false;
     if (application.status === 'completed' && application.member) {
       const memberQuery = Member.findById(application.member);
       if (session) memberQuery.session(session);
@@ -454,15 +463,20 @@ async function finalizePayment(paymentId, transaction) {
           registrationData.gender !== payment.gender) {
         throw new HttpError(409, 'The payment applicant does not match the registration.');
       }
+      const rawVerificationToken = crypto.randomBytes(32).toString('hex');
       const memberData = {
         ...registrationData,
         registrationApplication: application._id,
         status: 'active',
+        isVerified: false,
+        verificationToken: hashVerificationToken(rawVerificationToken),
+        verificationTokenExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
       };
       try {
         member = session
           ? (await Member.create([memberData], { session }))[0]
           : await Member.create(memberData);
+        createdMember = true;
       } catch (error) {
         if (session || error?.code !== 11000) throw error;
         member = await Member.findOne({ registrationApplication: application._id });
@@ -479,6 +493,14 @@ async function finalizePayment(paymentId, transaction) {
       );
       if (applicationUpdate.modifiedCount) {
         completedNow = true;
+        if (createdMember) {
+          verificationEmail = {
+            memberId: member._id,
+            email: member.email,
+            rawToken: rawVerificationToken,
+            tokenHash: memberData.verificationToken,
+          };
+        }
       } else {
         const latestQuery = RegistrationApplication.findById(application._id);
         if (session) latestQuery.session(session);
@@ -493,6 +515,7 @@ async function finalizePayment(paymentId, transaction) {
     }
 
     if (!member) throw new HttpError(500, 'The activated member could not be loaded.');
+    if (member.isVerified !== true) retryVerificationEmail = member.email;
     const paymentUpdate = await RegistrationPayment.updateOne(
       { _id: payment._id, status: { $nin: ['success', 'successful'] } },
       {
@@ -537,6 +560,21 @@ async function finalizePayment(paymentId, transaction) {
 
     return successResult(payment, member);
   });
+
+  if (verificationEmail) {
+    try {
+      await emailService.sendVerificationEmail(verificationEmail.email, verificationEmail.rawToken);
+    } catch (error) {
+      await Member.updateOne(
+        { _id: verificationEmail.memberId, verificationToken: verificationEmail.tokenHash },
+        { $unset: { verificationToken: 1, verificationTokenExpires: 1 } }
+      );
+      throw error;
+    }
+  } else if (retryVerificationEmail) {
+    await emailVerificationService.resendVerificationEmail(retryVerificationEmail);
+  }
+  return result;
 }
 
 function successResult(payment, member) {
@@ -573,6 +611,9 @@ async function verifyPayment(reference) {
         application.member?.email?.toLowerCase() !== payment.applicantEmail ||
         application.member?.gender !== payment.gender) {
       throw new HttpError(409, 'The completed registration does not match this payment.');
+    }
+    if (application.member.isVerified !== true) {
+      await emailVerificationService.resendVerificationEmail(application.member.email);
     }
     return successResult(payment, application.member);
   }

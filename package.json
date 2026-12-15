@@ -26,6 +26,7 @@
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.5.1",
+    "nodemailer": "^7.0.13",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
     "xlsx": "^0.18.5"

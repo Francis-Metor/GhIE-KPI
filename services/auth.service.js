@@ -19,6 +19,9 @@ async function loginMember({ email, reference }) {
 
   const member = await Member.findOne({ email: e, memberIdNormalized: ref, status: 'active' });
   if (!member) throw badLogin();
+  if (member.isVerified !== true) {
+    throw new HttpError(403, 'Please verify your email before logging in.');
+  }
 
   let user = await User.findOne({ member: member._id });
   if (user && user.status !== 'active') throw badLogin();

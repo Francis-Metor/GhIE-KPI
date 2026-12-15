@@ -26,6 +26,7 @@ test('Member normalizes ID and name, and validates email', async () => {
   assert.equal(m.memberIdNormalized, 'AB12');
   assert.equal(m.fullNameNormalized, 'ama mensah');
   assert.equal(m.email, 'ama@example.com');
+  assert.equal(m.isVerified, false);
   await bad(new M.Member({ memberId: '1', fullName: 'X', email: 'nope' }), 'email');
   await bad(new M.Member({ fullName: 'X' }), 'memberId');
 });

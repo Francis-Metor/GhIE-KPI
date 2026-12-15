@@ -1,6 +1,7 @@
 // Exercises the real Express app over HTTP. Database calls are stubbed, so no MongoDB is needed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 mongoose.set('autoIndex', false);
 mongoose.set('autoCreate', false);
@@ -8,9 +9,13 @@ mongoose.set('autoCreate', false);
 const db = require('../../lib/db/connect');
 const { Member, User } = require('../../models');
 const { signSession } = require('../../lib/auth/session');
+const throttle = require('../../lib/auth/throttle');
+const authService = require('../../services/auth.service');
+const { HttpError } = require('../../lib/http');
 const registrationFeeService = require('../../services/registration-fee.service');
 const registrationPaymentService = require('../../services/registration-payment.service');
 const registrationPaymentAdminService = require('../../services/registration-payment-admin.service');
+const emailVerificationService = require('../../services/email-verification.service');
 const welcomePageService = require('../../services/welcome-page.service');
 const memberDocumentService = require('../../services/member-document.service');
 const app = require('../../server');
@@ -32,6 +37,108 @@ const call = (path, { method = 'GET', token, headers = {}, body } = {}) => fetch
 // Pretend the database holds this user for findById(...).populate(...)
 const stubUser = (user) => test.mock.method(User, 'findById', () => ({ populate: async () => user }));
 const tokenFor = (role) => signSession({ _id: 'u1', role });
+
+test('member login returns the verification requirement without setting a session', async () => {
+  test.mock.method(throttle, 'assertAllowed', async () => {});
+  const login = test.mock.method(authService, 'loginMember', async () => {
+    throw new HttpError(403, 'Please verify your email before logging in.');
+  });
+
+  const response = await call('/api/auth/member/login', {
+    method: 'POST',
+    body: { email: 'member@example.com', reference: 'ST-001' },
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: 'Please verify your email before logging in.',
+  });
+  assert.equal(login.mock.callCount(), 1);
+  assert.equal(response.headers.get('set-cookie'), null);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('email verification hashes the token, checks expiry and clears token fields', async () => {
+  let filter;
+  let update;
+  test.mock.method(Member, 'updateOne', async (query, changes) => {
+    filter = query;
+    update = changes;
+    return { modifiedCount: 1 };
+  });
+
+  const rawToken = 'a'.repeat(64);
+  const response = await call(
+    `/api/verify-email?token=${rawToken}&email=${encodeURIComponent('Ama@Example.com')}`
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, message: 'Email verified.' });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(filter.email, 'ama@example.com');
+  assert.equal(
+    filter.verificationToken,
+    crypto.createHash('sha256').update(rawToken).digest('hex')
+  );
+  assert.ok(filter.verificationTokenExpires.$gt instanceof Date);
+  assert.deepEqual(update, {
+    $set: { isVerified: true },
+    $unset: { verificationToken: 1, verificationTokenExpires: 1 },
+  });
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('email verification rejects expired or unmatched tokens and malformed input', async () => {
+  const lookup = test.mock.method(Member, 'updateOne', async () => ({ modifiedCount: 0 }));
+  const expiredOrUnmatched = await call(`/api/verify-email?token=${'b'.repeat(64)}&email=member%40example.com`);
+  assert.equal(expiredOrUnmatched.status, 400);
+  assert.deepEqual(await expiredOrUnmatched.json(), {
+    error: 'The verification link is invalid or has expired.',
+  });
+  assert.ok(lookup.mock.calls[0].arguments[0].verificationTokenExpires.$gt instanceof Date);
+
+  const malformed = await call('/api/verify-email?token=invalid&email=member%40example.com');
+  assert.equal(malformed.status, 400);
+  assert.equal(lookup.mock.callCount(), 1);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('resend verification endpoint applies throttling and delegates the email', async () => {
+  let throttleKeys;
+  const allowed = test.mock.method(throttle, 'assertAllowed', async (keys) => {
+    throttleKeys = keys;
+  });
+  const recorded = test.mock.method(throttle, 'recordFailure', async (keys) => {
+    assert.deepEqual(keys, throttleKeys);
+  });
+  const resend = test.mock.method(emailVerificationService, 'resendVerificationEmail', async () => ({
+    ok: true,
+    message: 'If this address belongs to an unverified member with an expired link, a new verification email will be sent.',
+  }));
+
+  const response = await call('/api/resend-verification', {
+    method: 'POST',
+    body: { email: 'member@example.com' },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    message: 'If this address belongs to an unverified member with an expired link, a new verification email will be sent.',
+  });
+  assert.match(throttleKeys[0].key, /^resend-verification:pair:/);
+  assert.equal(allowed.mock.callCount(), 1);
+  assert.equal(recorded.mock.callCount(), 1);
+  assert.equal(resend.mock.calls[0].arguments[0], 'member@example.com');
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
 
 test('protected routes reject signed-out requests', async () => {
   for (const path of ['/api/member/me', '/api/member/portal', '/api/member/documents', '/api/member/documents/e-card', '/api/member/documents/certificate', '/api/admin/admins', '/api/admin/registration-fees', '/api/admin/registration-payments', '/api/admin/analytics', '/api/admin/reports/attendance', '/api/admin/settings', '/api/auth/me']) {

@@ -11,6 +11,8 @@ mongoose.set('autoCreate', false);
 
 const db = require('../../lib/db/connect');
 const transactionUtil = require('../../lib/db/withTransaction');
+const emailService = require('../../lib/email');
+const emailVerificationService = require('../../services/email-verification.service');
 const { AuditLog, Member, RegistrationApplication, RegistrationPayment } = require('../../models');
 const paymentService = require('../../services/registration-payment.service');
 const feeService = require('../../services/registration-fee.service');
@@ -82,10 +84,25 @@ function queryFor(value, populatedValue = value) {
   };
 }
 
-function mockPaymentWorld(t, data, session = null) {
+function mockPaymentWorld(t, data, session = null, emailError = null) {
   const { member, application, payment } = data;
+  const emailEvents = [];
   t.mock.method(db, 'connectDB', async () => mongoose);
-  t.mock.method(transactionUtil, 'runInTransaction', async (callback) => callback(session));
+  t.mock.method(transactionUtil, 'runInTransaction', async (callback) => {
+    const result = await callback(session);
+    emailEvents.push('committed');
+    return result;
+  });
+  const sendVerificationEmail = t.mock.method(emailService, 'sendVerificationEmail', async () => {
+    emailEvents.push('email-attempt');
+    if (emailError) throw emailError;
+    emailEvents.push('email-sent');
+    return { messageId: 'message-1' };
+  });
+  const resendVerificationEmail = t.mock.method(emailVerificationService, 'resendVerificationEmail', async () => {
+    emailEvents.push('resend-check');
+    return { ok: true };
+  });
   t.mock.method(RegistrationPayment, 'findOne', async () => payment);
   t.mock.method(RegistrationPayment, 'findById', () => queryFor(payment));
   t.mock.method(RegistrationApplication, 'findById', () => {
@@ -126,7 +143,7 @@ function mockPaymentWorld(t, data, session = null) {
     return { modifiedCount: 1 };
   });
   const createAudit = t.mock.method(AuditLog, 'create', async () => []);
-  return { createAudit };
+  return { createAudit, sendVerificationEmail, resendVerificationEmail, emailEvents };
 }
 
 function registrationInput(overrides = {}) {
@@ -271,12 +288,31 @@ test('checkout initialization sends the saved pesewa amount and applicant email 
 
 test('verified Paystack success activates exactly one matching member across repeated verification', async (t) => {
   const data = fixture();
-  mockPaymentWorld(t, data);
+  const { sendVerificationEmail, resendVerificationEmail, emailEvents } = mockPaymentWorld(t, data);
+  t.mock.method(crypto, 'randomBytes', () => Buffer.alloc(32, 0xab));
   const createMember = Member.create;
+  const startedAt = Date.now();
   const response = await paymentService.verifyPayment(data.payment.reference);
+  const completedAt = Date.now();
+  const memberData = createMember.mock.calls[0].arguments[0];
   assert.equal(response.status, 'success');
   assert.equal(response.amount, '230.00');
   assert.equal(response.reference, data.payment.reference);
+  assert.equal(memberData.isVerified, false);
+  assert.equal(
+    memberData.verificationToken,
+    crypto.createHash('sha256').update(Buffer.alloc(32, 0xab).toString('hex')).digest('hex')
+  );
+  assert.notEqual(memberData.verificationToken, Buffer.alloc(32, 0xab).toString('hex'));
+  assert.ok(memberData.verificationTokenExpires.getTime() >= startedAt + 24 * 60 * 60 * 1000);
+  assert.ok(memberData.verificationTokenExpires.getTime() <= completedAt + 24 * 60 * 60 * 1000);
+  assert.equal(sendVerificationEmail.mock.callCount(), 1);
+  assert.equal(sendVerificationEmail.mock.calls[0].arguments[0], data.member.email);
+  assert.equal(
+    crypto.createHash('sha256').update(sendVerificationEmail.mock.calls[0].arguments[1]).digest('hex'),
+    memberData.verificationToken
+  );
+  assert.deepEqual(emailEvents, ['committed', 'email-attempt', 'email-sent']);
   assert.equal(data.payment.status, 'success');
   assert.equal(data.application.status, 'completed');
   assert.equal(
@@ -286,18 +322,50 @@ test('verified Paystack success activates exactly one matching member across rep
   const repeated = await paymentService.verifyPayment(data.payment.reference);
   assert.equal(repeated.status, 'success');
   assert.equal(createMember.mock.callCount(), 1);
+  assert.equal(sendVerificationEmail.mock.callCount(), 1);
+  assert.equal(resendVerificationEmail.mock.callCount(), 1);
+  assert.deepEqual(emailEvents, ['committed', 'email-attempt', 'email-sent', 'resend-check']);
 });
 
 test('transactional registration activation creates audit records in ordered mode', async (t) => {
   const data = fixture();
   const session = {};
-  const { createAudit } = mockPaymentWorld(t, data, session);
+  const { createAudit, emailEvents } = mockPaymentWorld(t, data, session);
 
   const result = await paymentService.verifyPayment(data.payment.reference);
 
   assert.equal(result.status, 'success');
   assert.equal(createAudit.mock.calls[0].arguments[0].length, 2);
   assert.deepEqual(createAudit.mock.calls[0].arguments[1], { session, ordered: true });
+  assert.deepEqual(emailEvents, ['committed', 'email-attempt', 'email-sent']);
+});
+
+test('verification email failures clear the new token and propagate after payment commits', async (t) => {
+  const data = fixture();
+  const { sendVerificationEmail, resendVerificationEmail, emailEvents } =
+    mockPaymentWorld(t, data, null, new Error('SMTP unavailable.'));
+  let cleanup;
+  t.mock.method(Member, 'updateOne', async (filter, update) => {
+    cleanup = { filter, update };
+    return { modifiedCount: 1 };
+  });
+
+  await assert.rejects(paymentService.verifyPayment(data.payment.reference), /SMTP unavailable/);
+
+  const rawToken = sendVerificationEmail.mock.calls[0].arguments[1];
+  assert.deepEqual(cleanup, {
+    filter: {
+      _id: data.member._id,
+      verificationToken: crypto.createHash('sha256').update(rawToken).digest('hex'),
+    },
+    update: { $unset: { verificationToken: 1, verificationTokenExpires: 1 } },
+  });
+  assert.deepEqual(emailEvents, ['committed', 'email-attempt']);
+  assert.equal(data.application.status, 'completed');
+  const retry = await paymentService.verifyPayment(data.payment.reference);
+  assert.equal(retry.status, 'success');
+  assert.equal(resendVerificationEmail.mock.callCount(), 1);
+  assert.deepEqual(emailEvents, ['committed', 'email-attempt', 'resend-check']);
 });
 
 for (const state of ['pending', 'failed', 'abandoned', 'reversed']) {

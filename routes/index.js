@@ -3,6 +3,7 @@ const { attachUser } = require('../middleware/auth');
 
 router.use(require('./health.routes'));
 router.use('/webhooks/paystack', require('./paystack-webhook.routes'));
+router.use(require('./email-verification.routes'));
 router.use(attachUser); // sets req.user from the session cookie (or null)
 router.use('/auth', require('./auth.routes'));
 router.use('/member-registration', require('./member-registration.routes'));
