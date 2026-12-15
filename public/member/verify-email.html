@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Verify your email | ClubPoint</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">ClubPoint</a></header>
+  <main class="narrow">
+    <section class="card">
+      <p class="eyebrow">Member registration</p>
+      <h1>Email verification</h1>
+      <p id="verificationMessage" class="msg" role="status">Click below to verify your email address.</p>
+      <button id="verifyEmailButton" type="button">Verify email address</button>
+      <button id="resendVerificationButton" class="ghost" type="button" hidden>Request a new verification email</button>
+      <p id="verificationLinks" class="small" hidden><a href="/auth/login.html">Go to member sign in</a></p>
+      <p class="muted small">If this link has expired, you can request a new one.</p>
+    </section>
+  </main>
+  <script src="/js/api.js"></script>
+  <script src="/js/verify-email.js"></script>
+</body>
+</html>

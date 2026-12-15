@@ -91,6 +91,12 @@ test('email verification hashes the token, checks expiry and clears token fields
   test.mock.method(db, 'connectDB', async () => mongoose);
 });
 
+test('email verification page is served as a public static page', async () => {
+  const response = await call('/member/verify-email.html');
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /id="verifyEmailButton"/);
+});
+
 test('email verification rejects expired or unmatched tokens and malformed input', async () => {
   const lookup = test.mock.method(Member, 'updateOne', async () => ({ modifiedCount: 0 }));
   const expiredOrUnmatched = await call(`/api/verify-email?token=${'b'.repeat(64)}&email=member%40example.com`);
