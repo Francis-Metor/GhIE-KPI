@@ -18,6 +18,7 @@ const registrationPaymentAdminService = require('../../services/registration-pay
 const emailVerificationService = require('../../services/email-verification.service');
 const welcomePageService = require('../../services/welcome-page.service');
 const memberDocumentService = require('../../services/member-document.service');
+const indexImageService = require('../../services/index-image.service');
 const app = require('../../server');
 
 let server, base;
@@ -260,6 +261,23 @@ test('registration fee reads and updates use the existing admin-only API', async
   test.mock.method(db, 'connectDB', async () => mongoose);
 });
 
+test('admin dashboard no longer offers the Vercel Blob image uploader', async () => {
+  const dashboard = await fetch(`${base}/admin/index.html`);
+  assert.equal(dashboard.status, 200);
+  const html = await dashboard.text();
+  assert.doesNotMatch(html, /Index Page Images|admin-index-images\.js|type="file"/);
+
+  stubUser({ _id: 'u1', role: 'admin', status: 'active' });
+  const removedEndpoint = await call('/api/admin/upload-index-image', {
+    method: 'POST',
+    token: tokenFor('admin'),
+    body: {},
+  });
+  assert.equal(removedEndpoint.status, 404);
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
 test('administrator payment history is paginated, searchable, and authorized', async () => {
   test.mock.method(db, 'connectDB', async () => mongoose);
   stubUser({ _id: 'u1', role: 'admin', status: 'active' });
@@ -358,15 +376,60 @@ test('unknown API routes return JSON 404', async () => {
   assert.deepEqual(await res.json(), { error: 'Not found.' });
 });
 
+test('database middleware awaits connection and skips queries when connection fails', async () => {
+  test.mock.restoreAll();
+  let connected = false;
+  test.mock.method(db, 'connectDB', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    connected = true;
+  });
+  const query = test.mock.method(indexImageService, 'listPublicIndexImages', async () => {
+    assert.equal(connected, true);
+    return [];
+  });
+
+  const response = await call('/api/welcome-page/index-images');
+  assert.equal(response.status, 200);
+  assert.equal(query.mock.callCount(), 1);
+
+  test.mock.restoreAll();
+  let queryRan = false;
+  test.mock.method(console, 'error', () => {});
+  test.mock.method(db, 'connectDB', async () => {
+    throw new Error('Database connection failed.');
+  });
+  test.mock.method(indexImageService, 'listPublicIndexImages', async () => {
+    queryRan = true;
+    return [];
+  });
+
+  const failedConnection = await call('/api/welcome-page/index-images');
+  assert.equal(failedConnection.status, 500);
+  assert.deepEqual(await failedConnection.json(), { error: 'Database connection failed.' });
+  assert.equal(queryRan, false);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
 test('welcome page content is public while editorial APIs require an administrator', async () => {
   test.mock.method(db, 'connectDB', async () => mongoose);
   const publicSettings = test.mock.method(welcomePageService, 'getPublicSettings', async () => ({
     settings: { branding: { chapterName: 'GhIE-UMaT' } },
   }));
+  const publicImages = test.mock.method(indexImageService, 'listPublicIndexImages', async () => ([
+    { url: 'https://public.blob.vercel-storage.com/index-images/photo.jpg', label: 'Chapter', order: 0 },
+  ]));
   const publicResponse = await call('/api/welcome-page');
   assert.equal(publicResponse.status, 200);
   assert.equal((await publicResponse.json()).settings.branding.chapterName, 'GhIE-UMaT');
   assert.equal(publicSettings.mock.callCount(), 1);
+  const imagesResponse = await call('/api/welcome-page/index-images');
+  assert.equal(imagesResponse.status, 200);
+  assert.deepEqual((await imagesResponse.json()).images, [
+    { url: 'https://public.blob.vercel-storage.com/index-images/photo.jpg', label: 'Chapter', order: 0 },
+  ]);
+  assert.equal(publicImages.mock.callCount(), 1);
   assert.equal((await call('/api/admin/welcome-page/settings')).status, 401);
 
   stubUser({ _id: 'u1', role: 'member', status: 'active', member: { _id: 'm1', status: 'active' } });
@@ -386,6 +449,22 @@ test('welcome page content is public while editorial APIs require an administrat
   assert.equal((await preview.json()).settings.hero.heading, 'Draft preview');
   test.mock.restoreAll();
   test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('public index page has a dedicated lazy image section with no base64 decoding', async () => {
+  const [pageResponse, scriptResponse] = await Promise.all([
+    fetch(`${base}/`),
+    fetch(`${base}/js/welcome-page.js`),
+  ]);
+  assert.equal(pageResponse.status, 200);
+  assert.equal(scriptResponse.status, 200);
+  const [html, script] = await Promise.all([pageResponse.text(), scriptResponse.text()]);
+  assert.match(html, /id="indexImages"/);
+  assert.match(html, /href="#indexImages">Gallery<\/a>/);
+  assert.match(script, /function renderIndexImages\(images\)/);
+  assert.match(script, /image\.src = indexImage\.url;/);
+  assert.match(script, /image\.loading = 'lazy';/);
+  assert.doesNotMatch(script, /base64|atob\s*\(|FileReader/i);
 });
 
 test('admin draft preview opens the public welcome page layout', async () => {

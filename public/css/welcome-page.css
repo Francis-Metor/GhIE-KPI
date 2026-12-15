@@ -90,6 +90,9 @@ a { color: inherit; }
 .gallery-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .8rem; }
 .gallery-photo { display: block; width: 100%; padding: 0; overflow: hidden; background: var(--welcome-white); border: 1px solid var(--welcome-white); }
 .gallery-photo img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; transition: transform .2s ease; }
+.index-page-image { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border: 1px solid var(--welcome-white); background: var(--welcome-mist); }
+.index-image-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; max-width: 1200px; margin: 0 auto; padding: 0 1.5rem; }
+.index-image-grid img { min-width: 0; }
 .gallery-photo:hover img { transform: scale(1.035); }
 .empty-state { padding: 1.25rem; background: var(--welcome-mist); border: 1px dashed var(--welcome-border); color: var(--welcome-blueblack); }
 .welcome-footer { padding: 3.5rem max(1.5rem, calc((100vw - 1200px) / 2)) 1.25rem; background: linear-gradient(115deg, var(--welcome-blueblack), #0b4e6a); color: var(--welcome-white); }
@@ -179,7 +182,8 @@ html.js-anim [data-reveal].is-revealed{opacity:1;transform:none}
   .hero-featured img { max-height: 180px; }
   .page-section { padding: 3.5rem 1rem; }
   .about-grid, .mission-grid, .objectives-list { grid-template-columns: 1fr; }
-  .executive-grid, .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+  .executive-grid, .gallery-grid, .index-image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+  .index-image-grid { padding: 0 1rem; }
   .executive-info { padding: .75rem; }
   .executive-info strong { font-size: .9rem; }
   .executive-info span { font-size: .76rem; }

@@ -1,7 +1,9 @@
 const router = require('express').Router();
 const { attachUser } = require('../middleware/auth');
+const connectDatabase = require('../middleware/connectDatabase');
 
 router.use(require('./health.routes'));
+router.use(connectDatabase);
 router.use('/webhooks/paystack', require('./paystack-webhook.routes'));
 router.use(require('./email-verification.routes'));
 router.use(attachUser); // sets req.user from the session cookie (or null)

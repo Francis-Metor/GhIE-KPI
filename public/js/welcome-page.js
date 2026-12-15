@@ -362,6 +362,22 @@ function renderGallery(events) {
   setupListPreview('galleryGrid', 'galleryToggle', 'photographs');
 }
 
+function renderIndexImages(images) {
+  const section = document.getElementById('indexImages');
+  const grid = document.getElementById('indexImageGrid');
+  grid.replaceChildren();
+  const validImages = Array.isArray(images) ? images.filter((image) => image?.url) : [];
+  section.hidden = validImages.length === 0;
+  validImages.forEach((indexImage) => {
+    const image = element('img', 'index-page-image');
+    image.src = indexImage.url;
+    image.alt = indexImage.label || '';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    grid.append(image);
+  });
+}
+
 function renderContact(settings) {
   const contact = settings.contact || {};
   const social = settings.socialLinks || {};
@@ -412,6 +428,12 @@ async function loadWelcomePage() {
     renderHero(settings);
     renderAbout(settings.about);
     renderContact(settings);
+    const indexImagesResult = await fetch('/api/welcome-page/index-images', { credentials: 'same-origin' });
+    const indexImagesBody = await indexImagesResult.json().catch(() => ({}));
+    if (!indexImagesResult.ok) {
+      throw new Error(indexImagesBody.error || 'Index page images could not be loaded.');
+    }
+    renderIndexImages(Array.isArray(indexImagesBody.images) ? indexImagesBody.images : []);
     if (previewMode) {
       renderExecutives(Array.isArray(body.executives) ? body.executives : []);
       renderEvents(Array.isArray(body.events) ? body.events : []);
