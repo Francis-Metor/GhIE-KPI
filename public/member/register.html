@@ -6,10 +6,15 @@
   <title>Member registration | GhIE Students Chapter</title>
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/base.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
   <style>
     main.registration { max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
     .registration-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
-    .photo-preview { width: 120px; height: 120px; object-fit: cover; border-radius: 50%; border: 2px solid #dde2e8; margin-top: .5rem; }
+    .photo-preview-wrap { position: relative; display: inline-block; margin-top: .5rem; }
+    .photo-preview-wrap[hidden] { display: none; }
+    .photo-preview { display: block; width: 120px; height: 120px; object-fit: cover; border-radius: 50%; border: 2px solid #dde2e8; }
+    .photo-check-badge { position: absolute; right: 0; bottom: 0; display: grid; width: 2rem; height: 2rem; place-items: center; border: 2px solid #fff; border-radius: 50%; background: #198754; color: #fff; font-size: 1.2rem; font-weight: 700; line-height: 1; }
+    .photo-check-badge[hidden] { display: none; }
     @media (max-width: 700px) { .registration-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -21,6 +26,7 @@
       <h1>Member registration</h1>
       <p class="muted">Complete your registration and pay the applicable fee to activate your member account.</p>
       <form id="registrationForm">
+        <input id="photoCheckPassed" name="photoCheckPassed" type="hidden" value="false" />
         <div class="registration-grid">
           <label>Full name<input name="fullName" autocomplete="name" required /></label>
           <label>Gender<select name="gender" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option></select></label>
@@ -35,8 +41,12 @@
           <label>Programme of study<input name="programmeOfStudy" required /></label>
           <label>Profile photo (straight, front-facing passport photo)<input name="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
         </div>
+        <p id="photoCheckStatus" class="muted small" role="status" aria-live="polite" aria-busy="true">Preparing photo check...</p>
         <p id="registrationFee" class="muted" role="status">Loading current registration fee...</p>
-        <img id="photoPreview" class="photo-preview" alt="Profile photo preview" hidden />
+        <div id="photoPreviewWrap" class="photo-preview-wrap" hidden>
+          <img id="photoPreview" class="photo-preview" alt="Profile photo preview" />
+          <span id="photoCheckBadge" class="photo-check-badge" aria-hidden="true" hidden>✓</span>
+        </div>
         <button type="submit" disabled>Continue to secure payment</button>
         <p id="registrationMsg" class="msg" role="status"></p>
       </form>

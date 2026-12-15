@@ -3,14 +3,53 @@ const msg = document.getElementById('registrationMsg');
 const feeNotice = document.getElementById('registrationFee');
 const photoInput = form.elements.profilePhoto;
 const preview = document.getElementById('photoPreview');
+const previewWrap = document.getElementById('photoPreviewWrap');
+const photoCheckBadge = document.getElementById('photoCheckBadge');
+const photoCheckPassed = document.getElementById('photoCheckPassed');
 const submit = form.querySelector('button[type="submit"]');
 const genderInput = form.elements.gender;
+const photoCheckStatus = document.getElementById('photoCheckStatus');
+let faceModelsReady;
 let profileImageUrl = '';
 let fees = null;
 let submitting = false;
+let photoSelection = 0;
 
-async function resizePassportPhoto(file) {
-  const source = await new Promise((resolve, reject) => {
+async function loadFaceModels() {
+  photoCheckStatus.textContent = 'Preparing photo check...';
+  photoCheckStatus.setAttribute('aria-busy', 'true');
+  try {
+    if (!window.faceapi) throw new Error('The face-api.js browser library did not load.');
+    await Promise.all([
+      window.faceapi.nets.tinyFaceDetector.loadFromUri('/models'),
+      window.faceapi.nets.faceLandmark68TinyNet.loadFromUri('/models'),
+    ]);
+    photoCheckStatus.textContent = 'Photo check ready.';
+    photoCheckStatus.className = 'muted small';
+    photoCheckStatus.setAttribute('aria-busy', 'false');
+  } catch (error) {
+    photoCheckStatus.textContent = 'Photo check could not be prepared. Refresh the page to try again.';
+    photoCheckStatus.className = 'msg err small';
+    photoCheckStatus.setAttribute('aria-busy', 'false');
+    console.error('Face model loading failed.', error);
+    return false;
+  }
+  return true;
+}
+
+function loadFaceModelsOnce() {
+  if (!faceModelsReady) faceModelsReady = loadFaceModels();
+  return faceModelsReady;
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', loadFaceModelsOnce, { once: true });
+} else {
+  loadFaceModelsOnce();
+}
+
+function loadPhotoImage(file) {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const image = new Image();
@@ -21,7 +60,38 @@ async function resizePassportPhoto(file) {
     reader.onerror = () => reject(new Error('The profile photo could not be read.'));
     reader.readAsDataURL(file);
   });
+}
 
+async function detectHeadTiltDegrees(image) {
+  const maxDimension = 960;
+  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The photo could not be prepared for checking.');
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  const result = await window.faceapi
+    .detectSingleFace(canvas, new window.faceapi.TinyFaceDetectorOptions())
+    .withFaceLandmarks(true);
+  if (!result) throw new Error('No face detected — please upload a clear photo of your face.');
+
+  const leftEyePoints = result.landmarks.getLeftEye();
+  const rightEyePoints = result.landmarks.getRightEye();
+  if (!leftEyePoints.length || !rightEyePoints.length) {
+    throw new Error('Eye landmarks could not be detected. Choose a clear, front-facing photo.');
+  }
+  const averagePoint = (points) => points.reduce((average, point) => ({
+    x: average.x + point.x / points.length,
+    y: average.y + point.y / points.length,
+  }), { x: 0, y: 0 });
+  const leftEye = averagePoint(leftEyePoints);
+  const rightEye = averagePoint(rightEyePoints);
+  return Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x) * (180 / Math.PI);
+}
+
+async function resizePassportPhoto(source) {
   const targetWidth = 800;
   const targetHeight = 1000;
   const sourceRatio = source.naturalWidth / source.naturalHeight;
@@ -83,9 +153,12 @@ api('/api/member-registration/fees')
   });
 
 photoInput.addEventListener('change', async () => {
+  const selection = ++photoSelection;
+  photoCheckPassed.value = 'false';
   profileImageUrl = '';
   const file = photoInput.files[0];
-  preview.hidden = true;
+  previewWrap.hidden = true;
+  photoCheckBadge.hidden = true;
   if (!file) return;
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     say('Choose a JPEG, PNG or WebP profile photo.', false);
@@ -98,11 +171,32 @@ photoInput.addEventListener('change', async () => {
     return;
   }
   try {
-    profileImageUrl = await resizePassportPhoto(file);
+    const modelsLoaded = await loadFaceModelsOnce();
+    if (selection !== photoSelection) return;
+    if (!modelsLoaded) throw new Error('Photo check could not be prepared. Refresh the page to try again.');
+    photoCheckStatus.textContent = 'Preparing photo check...';
+    photoCheckStatus.className = 'muted small';
+    photoCheckStatus.setAttribute('aria-busy', 'true');
+    const image = await loadPhotoImage(file);
+    if (selection !== photoSelection) return;
+    const headTiltDegrees = await detectHeadTiltDegrees(image);
+    if (selection !== photoSelection) return;
+    if (Math.abs(headTiltDegrees) > 3) throw new Error('Please upload a photo with your head straight');
+    const resizedPhoto = await resizePassportPhoto(image);
+    if (selection !== photoSelection) return;
+    profileImageUrl = resizedPhoto;
     preview.src = profileImageUrl;
-    preview.hidden = false;
+    photoCheckPassed.value = 'true';
+    photoCheckBadge.hidden = false;
+    previewWrap.hidden = false;
+    photoCheckStatus.textContent = `Photo check passed. Head tilt: ${headTiltDegrees.toFixed(1)}°`;
+    photoCheckStatus.setAttribute('aria-busy', 'false');
     say('', true);
   } catch (error) {
+    if (selection !== photoSelection) return;
+    photoCheckStatus.textContent = error.message || 'Photo check failed.';
+    photoCheckStatus.className = 'msg err small';
+    photoCheckStatus.setAttribute('aria-busy', 'false');
     say(error.message, false);
     photoInput.value = '';
   }
@@ -111,8 +205,8 @@ photoInput.addEventListener('change', async () => {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (submitting) return;
-  if (!profileImageUrl) {
-    say('Choose a valid profile photo.', false);
+  if (!profileImageUrl || photoCheckPassed.value !== 'true') {
+    say('Choose a photo that passes the photo check.', false);
     return;
   }
   const body = Object.fromEntries(new FormData(form));

@@ -425,10 +425,51 @@ test('registration and sign-in pages use GhIE Students Chapter branding', async 
   const regionOptions = registrationPage.match(/<label>Region of birth<select name="regionOfBirth" required>([\s\S]*?)<\/select><\/label>/);
   assert.ok(genderOptions);
   assert.ok(regionOptions);
+  assert.match(registrationPage, /<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/face-api\.js@0\.22\.2\/dist\/face-api\.min\.js"><\/script>/);
+  pages.forEach((html, index) => {
+    if (index !== paths.indexOf('/member/register.html')) assert.doesNotMatch(html, /face-api\.min\.js/);
+  });
   assert.deepEqual([...genderOptions[1].matchAll(/<option value="([^"]*)"/g)].map(([, value]) => value), ['', 'male', 'female']);
   assert.deepEqual([...regionOptions[1].matchAll(/<option value="([^"]*)"/g)].map(([, value]) => value), [
     '', 'Ahafo', 'Ashanti', 'Bono', 'Bono East', 'Central', 'Eastern', 'Greater Accra',
     'North East', 'Northern', 'Oti', 'Savannah', 'Upper East', 'Upper West', 'Volta',
     'Western', 'Western North',
   ]);
+});
+
+test('registration loads the tiny face-api models from the public models folder', async () => {
+  const [pageResponse, scriptResponse] = await Promise.all([
+    fetch(`${base}/member/register.html`),
+    fetch(`${base}/js/member-registration.js`),
+  ]);
+  const [page, script] = await Promise.all([pageResponse.text(), scriptResponse.text()]);
+  assert.equal(pageResponse.status, 200);
+  assert.equal(scriptResponse.status, 200);
+  assert.match(page, /id="photoCheckStatus"[^>]*>Preparing photo check\.\.\./);
+  assert.match(page, /id="photoCheckPassed" name="photoCheckPassed" type="hidden" value="false"/);
+  assert.match(page, /id="photoCheckBadge" class="photo-check-badge"[^>]*hidden>✓<\/span>/);
+  assert.match(script, /async function loadFaceModels\(\)/);
+  assert.match(script, /document\.addEventListener\('DOMContentLoaded', loadFaceModelsOnce, \{ once: true \}\)/);
+  assert.deepEqual(
+    [...script.matchAll(/window\.faceapi\.nets\.(tinyFaceDetector|faceLandmark68TinyNet)\.loadFromUri\('\/models'\)/g)]
+      .map(([, model]) => model),
+    ['tinyFaceDetector', 'faceLandmark68TinyNet'],
+  );
+  assert.match(script, /\.withFaceLandmarks\(true\)/);
+  assert.match(script, /result\.landmarks\.getLeftEye\(\)/);
+  assert.match(script, /result\.landmarks\.getRightEye\(\)/);
+  assert.match(script, /Math\.atan2\(rightEye\.y - leftEye\.y, rightEye\.x - leftEye\.x\) \* \(180 \/ Math\.PI\)/);
+  assert.match(script, /No face detected — please upload a clear photo of your face\./);
+  assert.match(script, /Math\.abs\(headTiltDegrees\) > 10/);
+  assert.match(script, /Please upload a photo with your head straight/);
+  assert.match(script, /photoCheckPassed\.value = 'false'/);
+  assert.match(script, /photoCheckPassed\.value = 'true'/);
+  const modelFiles = [
+    'tiny_face_detector_model-weights_manifest.json',
+    'tiny_face_detector_model-shard1',
+    'face_landmark_68_tiny_model-weights_manifest.json',
+    'face_landmark_68_tiny_model-shard1',
+  ];
+  const modelResponses = await Promise.all(modelFiles.map((file) => fetch(`${base}/models/${file}`)));
+  modelResponses.forEach((response) => assert.equal(response.status, 200));
 });
