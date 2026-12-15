@@ -75,6 +75,10 @@ a { color: inherit; }
 .event-card { overflow: hidden; border: 1px solid var(--welcome-blueblack); background: var(--welcome-white); }
 .event-cover { display: block; width: 100%; aspect-ratio: 16 / 8.5; object-fit: cover; background: var(--welcome-white); }
 .event-content { padding: 1.1rem; }
+.list-toggle { display: block; min-height: 44px; margin: 1rem auto 0; padding: .65rem 1rem; border: 1px solid var(--welcome-sea); border-radius: 999px; background: var(--welcome-white); color: var(--welcome-blueblack); font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; }
+.list-toggle:hover { background: var(--welcome-mist); }
+.list-toggle[hidden] { display: none; }
+.is-collapsed > :nth-child(n + 4) { display: none; }
 .event-category { color: var(--welcome-blueblack); font-size: .76rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .event-content h4 { margin: .25rem 0; color: var(--welcome-blueblack); font-size: 1.12rem; }
 .event-meta, .event-description { color: var(--welcome-blueblack); }
@@ -141,21 +145,6 @@ html.js-anim [data-reveal="fade-up"]{transform:translate3d(0,10px,0)}
 html.js-anim [data-reveal="zoom-y-out"]{transform:scaleX(1.03)}
 html.js-anim [data-reveal].is-revealed{opacity:1;transform:none}
 
-/* Event cards behave like the clone's "Activities and Events" tabs */
-.event-grid>*{position:relative;padding-right:4.25rem;cursor:pointer;transition:all .3s ease-in-out}
-.event-grid>*::after{content:"";position:absolute;top:1.25rem;right:1.25rem;width:2rem;height:2rem;border-radius:50%;background:#fff center/.75rem no-repeat;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-.event-grid>*:nth-child(3n+1)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.953 4.29a.5.5 0 00-.454-.292H6.14L6.984.62A.5.5 0 006.12.173l-6 7a.5.5 0 00.379.825h5.359l-.844 3.38a.5.5 0 00.864.445l6-7a.5.5 0 00.075-.534z'/%3E%3C/svg%3E")}
-.event-grid>*:nth-child(3n+2)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.854.146a.5.5 0 00-.525-.116l-11 4a.5.5 0 00-.015.934l4.8 1.921 1.921 4.8A.5.5 0 007.5 12h.008a.5.5 0 00.462-.329l4-11a.5.5 0 00-.116-.525z'/%3E%3C/svg%3E")}
-.event-grid>*:nth-child(3n)::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%23191919' d='M11.334 8.06a.5.5 0 00-.421-.237 6.023 6.023 0 01-5.905-6c0-.41.042-.82.125-1.221a.5.5 0 00-.614-.586 6 6 0 106.832 8.529.5.5 0 00-.017-.485z'/%3E%3C/svg%3E")}
-
-/* Soft grey circles behind the last section, like the clone's testimonial backdrop */
-#gallery{overflow:hidden}
-#gallery::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
-  background:
-    radial-gradient(circle at calc(100% - 140px) 12%,#ececec 0 128px,transparent 129px),
-    radial-gradient(circle at 6% 94%,#e4e4e4 0 40px,transparent 41px)}
-#gallery>*{position:relative;z-index:1}
-
 /* Hover motion carried over from the clone */
 .hero-actions>*,.social-links a,.welcome-nav a{transition:background-color .15s,color .15s,box-shadow .15s}
 .hero-actions>*:hover{box-shadow:var(--shadow-lg)}
@@ -165,14 +154,36 @@ html.js-anim [data-reveal].is-revealed{opacity:1;transform:none}
 @keyframes dlg{from{opacity:0;transform:scale(1.03,1)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){html.js-anim [data-reveal]{opacity:1;transform:none}}
 
-/* Mobile menu: open states (aria-expanded, or any common open class on nav/header/body) */
-@media(max-width:1023px){
-  .welcome-header.is-open .welcome-nav,.welcome-header.open .welcome-nav,.welcome-header.nav-open .welcome-nav,
-  body.nav-open .welcome-nav,body.menu-open .welcome-nav,.welcome-nav.is-open{display:flex!important}
-  .welcome-nav{max-height:calc(100vh - 4.5rem);overflow-y:auto}
+@media (max-width: 1023px) {
+  .welcome-nav { max-height: calc(100vh - 4.5rem); overflow-y: auto; }
 }
 .nav-toggle{position:relative;z-index:60;touch-action:manipulation}
 .nav-toggle span{transition:transform .22s ease,opacity .15s ease}
 .nav-toggle[aria-expanded="true"] span:nth-child(1){transform:translateY(7px) rotate(45deg)}
 .nav-toggle[aria-expanded="true"] span:nth-child(2){opacity:0}
 .nav-toggle[aria-expanded="true"] span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}
+@media (max-width: 900px) {
+  .event-columns { grid-template-columns: 1fr; }
+  .registration-cta-inner { align-items: flex-start; flex-direction: column; gap: 1rem; }
+}
+@media (max-width: 600px) {
+  .welcome-header { min-height: 60px; padding: .55rem 1rem; }
+  .welcome-brand { font-size: 1rem; }
+  .welcome-brand img { width: 36px; height: 36px; }
+  .hero { min-height: 0; align-items: stretch; flex-direction: column; }
+  .hero-content { width: 100%; padding: 3.5rem 1.1rem 1.5rem; }
+  .hero h1 { font-size: clamp(2.3rem, 11vw, 3.4rem); }
+  .hero-actions { display: grid; grid-template-columns: 1fr; margin-top: 1.5rem; }
+  .hero-actions .welcome-button { width: 100%; }
+  .hero-featured { position: relative; right: auto; bottom: auto; align-self: flex-end; width: min(180px, 55vw); margin: 0 1.1rem 1.25rem; }
+  .hero-featured img { max-height: 180px; }
+  .page-section { padding: 3.5rem 1rem; }
+  .about-grid, .mission-grid, .objectives-list { grid-template-columns: 1fr; }
+  .executive-grid, .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+  .executive-info { padding: .75rem; }
+  .executive-info strong { font-size: .9rem; }
+  .executive-info span { font-size: .76rem; }
+  .event-samples { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .welcome-footer { padding: 3rem 1rem 1rem; }
+  .footer-main { grid-template-columns: 1fr; gap: 1.5rem; }
+}

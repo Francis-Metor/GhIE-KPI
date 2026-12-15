@@ -17,6 +17,30 @@ function safeUrl(value, allowLocal = true) {
   }
 }
 
+function cloudinaryImageUrl(value, width) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  if (url.hostname !== 'res.cloudinary.com' || url.searchParams.has('__cld_token__') || /\/s--[^/]+--\//.test(url.pathname)) {
+    return value;
+  }
+  const marker = '/image/upload/';
+  const uploadIndex = url.pathname.indexOf(marker);
+  if (uploadIndex < 0) return value;
+
+  const pathAfterUpload = url.pathname.slice(uploadIndex + marker.length);
+  const firstPathSegment = pathAfterUpload.split('/')[0];
+  const isVersion = /^v\d+$/.test(firstPathSegment);
+  const isTransformation = /^(?:a|b|bo|c|co|dpr|e|f|fl|h|l|o|q|r|t|u|w|x|y|z|g|ar|vc|so|eo|du|ac|br|cs|dn|fps|ki|sp|vs)_/.test(firstPathSegment);
+  if (!isVersion && isTransformation) return value;
+
+  url.pathname = `${url.pathname.slice(0, uploadIndex)}${marker}f_auto,q_auto,c_limit,w_${width}/${pathAfterUpload}`;
+  return url.href;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -28,16 +52,27 @@ function clear(node) {
   node.replaceChildren();
 }
 
-function setImage(image, source, alt, loading = 'lazy') {
-  const url = safeUrl(source, true);
-  if (!url) {
+function setImage(image, source, alt, loading = 'lazy', width = 1200) {
+  const originalUrl = safeUrl(source, true);
+  if (!originalUrl) {
     image.hidden = true;
     return false;
   }
-  image.src = url;
+  const deliveryUrl = cloudinaryImageUrl(originalUrl, width);
   image.alt = alt || '';
   image.loading = loading;
-  image.addEventListener('error', () => { image.hidden = true; }, { once: true });
+  image.decoding = 'async';
+  image.fetchPriority = loading === 'eager' ? 'high' : 'auto';
+  delete image.dataset.fallbackAttempted;
+  image.onerror = () => {
+    if (deliveryUrl !== originalUrl && image.dataset.fallbackAttempted !== 'true') {
+      image.dataset.fallbackAttempted = 'true';
+      image.src = originalUrl;
+      return;
+    }
+    image.hidden = true;
+  };
+  image.src = deliveryUrl;
   image.hidden = false;
   return true;
 }
@@ -74,22 +109,39 @@ function emptyState(container, message) {
   container.replaceChildren(paragraph);
 }
 
+function setupListPreview(containerId, buttonId, label) {
+  const container = document.getElementById(containerId);
+  const button = document.getElementById(buttonId);
+  const itemCount = Array.from(container.children).filter((item) => !item.classList.contains('empty-state')).length;
+  const canExpand = itemCount > 3;
+  container.classList.toggle('is-collapsed', canExpand);
+  button.hidden = !canExpand;
+  button.setAttribute('aria-expanded', 'false');
+  button.textContent = `Show all ${label} (${itemCount})`;
+  button.onclick = () => {
+    const expanded = button.getAttribute('aria-expanded') === 'true';
+    container.classList.toggle('is-collapsed', expanded);
+    button.setAttribute('aria-expanded', String(!expanded));
+    button.textContent = expanded ? `Show all ${label} (${itemCount})` : `Show fewer ${label}`;
+  };
+}
+
 function renderHero(settings) {
   const { branding = {}, hero = {} } = settings;
   document.title = branding.chapterName || 'GhIE-UMaT';
   document.getElementById('chapterName').textContent = branding.chapterName || 'GhIE-UMaT';
   document.getElementById('footerChapterName').textContent = branding.chapterName || 'GhIE-UMaT';
-  setImage(document.getElementById('chapterLogo'), branding.logoUrl, `${branding.chapterName || 'Chapter'} logo`);
+  setImage(document.getElementById('chapterLogo'), branding.logoUrl, `${branding.chapterName || 'Chapter'} logo`, 'eager', 160);
   document.getElementById('heroHeading').textContent = hero.heading || 'Welcome to GhIE-UMaT';
   document.getElementById('heroSubtitle').textContent = hero.subtitle || '';
   document.getElementById('heroDescription').textContent = hero.description || '';
   const background = document.getElementById('heroBackground');
-  if (setImage(background, hero.backgroundImageUrl, hero.backgroundImageAlt, 'eager')) {
+  if (setImage(background, hero.backgroundImageUrl, hero.backgroundImageAlt, 'eager', 1920)) {
     background.hidden = false;
   }
   const featuredFigure = document.getElementById('featuredFigure');
   const featured = document.getElementById('heroFeatured');
-  featuredFigure.hidden = !setImage(featured, hero.featuredImageUrl, hero.featuredImageAlt);
+  featuredFigure.hidden = !setImage(featured, hero.featuredImageUrl, hero.featuredImageAlt, 'lazy', 800);
   const actions = document.getElementById('heroActions');
   actions.replaceChildren();
   const primary = internalLink(hero.primaryButtonText || 'Discover GhIE-UMaT', hero.primaryButtonUrl || '#about', 'welcome-button');
@@ -131,6 +183,7 @@ function renderAbout(about = {}) {
   const objectives = Array.isArray(about.objectives) ? about.objectives : [];
   objectivesWrap.hidden = objectives.length === 0;
   objectives.forEach((objective) => objectivesList.append(element('li', '', objective)));
+  setupListPreview('objectivesList', 'objectivesToggle', 'objectives');
 
   const affiliations = document.getElementById('affiliations');
   affiliations.replaceChildren();
@@ -140,6 +193,7 @@ function renderAbout(about = {}) {
     const link = externalLink(label, url);
     if (link) affiliations.append(link);
   });
+  setupListPreview('affiliations', 'affiliationsToggle', 'affiliations');
 }
 
 function addListSection(parent, heading, entries) {
@@ -157,7 +211,7 @@ function renderExecutiveProfile(executive) {
   profileContent.append(title, element('p', 'executive-position', executive.position));
   if (executive.photographUrl) {
     const image = element('img');
-    if (setImage(image, executive.photographUrl, executive.photographAlt || executive.fullName)) profileContent.append(image);
+    if (setImage(image, executive.photographUrl, executive.photographAlt || executive.fullName, 'lazy', 900)) profileContent.append(image);
   }
   if (executive.biography) profileContent.append(element('p', '', executive.biography));
   if (executive.background) {
@@ -179,6 +233,7 @@ function renderExecutives(executives) {
   grid.replaceChildren();
   if (!executives.length) {
     emptyState(grid, 'Executive profiles will appear here once the chapter has published them.');
+    setupListPreview('executiveGrid', 'executiveToggle', 'executives');
     return;
   }
   executives.forEach((executive) => {
@@ -187,7 +242,7 @@ function renderExecutives(executives) {
     card.setAttribute('aria-label', `View profile for ${executive.fullName}, ${executive.position}`);
     if (executive.photographUrl) {
       const image = element('img');
-      if (setImage(image, executive.photographUrl, executive.photographAlt || executive.fullName)) card.append(image);
+      if (setImage(image, executive.photographUrl, executive.photographAlt || executive.fullName, 'lazy', 480)) card.append(image);
     }
     if (!card.childElementCount) {
       const placeholder = element('span', 'executive-placeholder', (executive.fullName || '?').trim().slice(0, 1).toUpperCase());
@@ -200,6 +255,7 @@ function renderExecutives(executives) {
     card.addEventListener('click', () => renderExecutiveProfile(executive));
     grid.append(card);
   });
+  setupListPreview('executiveGrid', 'executiveToggle', 'executives');
 }
 
 function dateText(value) {
@@ -213,12 +269,12 @@ function makePhotoButton(imageData, eventTitle) {
   button.type = 'button';
   const image = element('img');
   const alt = imageData.alt || `${eventTitle} photograph`;
-  if (!setImage(image, imageData.url, alt)) return null;
+  if (!setImage(image, imageData.url, alt, 'lazy', 800)) return null;
   button.setAttribute('aria-label', `Enlarge photograph: ${alt}`);
   button.append(image);
   button.addEventListener('click', () => {
     const lightboxImage = document.getElementById('lightboxImage');
-    setImage(lightboxImage, imageData.url, alt, 'eager');
+    setImage(lightboxImage, imageData.url, alt, 'eager', 1600);
     document.getElementById('lightboxCaption').textContent = alt;
     lightbox.showModal();
   });
@@ -229,7 +285,7 @@ function renderEvent(event, container) {
   const card = element('article', 'event-card');
   if (event.coverImageUrl) {
     const cover = element('img', 'event-cover');
-    if (setImage(cover, event.coverImageUrl, event.coverImageAlt || event.title)) card.append(cover);
+    if (setImage(cover, event.coverImageUrl, event.coverImageAlt || event.title, 'lazy', 1280)) card.append(cover);
   }
   const content = element('div', 'event-content');
   if (event.category) content.append(element('span', 'event-category', event.category));
@@ -264,6 +320,8 @@ function renderEvents(events) {
   if (!events.length) {
     emptyState(upcoming, 'No events have been published yet.');
     emptyState(past, 'Published past events will appear here.');
+    setupListPreview('upcomingEvents', 'upcomingEventsToggle', 'upcoming events');
+    setupListPreview('pastEvents', 'pastEventsToggle', 'past events');
     renderGallery([]);
     return;
   }
@@ -280,6 +338,8 @@ function renderEvents(events) {
   previous.forEach((event) => renderEvent(event, past));
   if (!forthcoming.length) emptyState(upcoming, 'No upcoming events have been published.');
   if (!previous.length) emptyState(past, 'Published past events will appear here.');
+  setupListPreview('upcomingEvents', 'upcomingEventsToggle', 'upcoming events');
+  setupListPreview('pastEvents', 'pastEventsToggle', 'past events');
   renderGallery(events);
 }
 
@@ -299,6 +359,7 @@ function renderGallery(events) {
     if (count >= 24) break;
   }
   if (!count) emptyState(grid, 'Selected event photographs will appear here when administrators add them.');
+  setupListPreview('galleryGrid', 'galleryToggle', 'photographs');
 }
 
 function renderContact(settings) {
