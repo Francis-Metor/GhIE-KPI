@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Member registration </title>
+  <title>Member registration | GhIE Students Chapter</title>
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/base.css" />
   <style>
@@ -14,7 +14,7 @@
   </style>
 </head>
 <body>
-  <header class="top"><a class="brand" href="/">GhIE-UMaT</a><a class="member-nav-link" href="/auth/login.html">Member sign in</a></header>
+  <header class="top"><a class="home-arrow" href="/" aria-label="Go to home page">←</a><a class="brand" href="/">GhIE Students Chapter</a><a class="member-nav-link" href="/auth/login.html">Member sign in</a></header>
   <main class="registration">
     <div class="card">
       <p class="eyebrow">GhIE-UMaT Chapter</p>
@@ -23,8 +23,8 @@
       <form id="registrationForm">
         <div class="registration-grid">
           <label>Full name<input name="fullName" autocomplete="name" required /></label>
-          <label>Gender<select name="gender" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option><option value="prefer-not-to-say">Prefer not to say</option></select></label>
-          <label>Region of birth<input name="regionOfBirth" required /></label>
+          <label>Gender<select name="gender" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option></select></label>
+          <label>Region of birth<select name="regionOfBirth" required><option value="">Select region</option><option value="Ahafo">Ahafo</option><option value="Ashanti">Ashanti</option><option value="Bono">Bono</option><option value="Bono East">Bono East</option><option value="Central">Central</option><option value="Eastern">Eastern</option><option value="Greater Accra">Greater Accra</option><option value="North East">North East</option><option value="Northern">Northern</option><option value="Oti">Oti</option><option value="Savannah">Savannah</option><option value="Upper East">Upper East</option><option value="Upper West">Upper West</option><option value="Volta">Volta</option><option value="Western">Western</option><option value="Western North">Western North</option></select></label>
           <label>Email<input name="email" type="email" autocomplete="email" required /></label>
           <label>Active phone number<input name="phone" type="tel" autocomplete="tel" required /></label>
           <label>WhatsApp phone number<input name="whatsappPhone" type="tel" required /></label>

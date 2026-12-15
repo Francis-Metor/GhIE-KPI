@@ -388,8 +388,47 @@ test('welcome page content is public while editorial APIs require an administrat
   test.mock.method(db, 'connectDB', async () => mongoose);
 });
 
-test('GhIE-UMaT welcome page is served by the existing Express static host', async () => {
-  const response = await fetch(`${base}/ghie-umat/`);
-  assert.equal(response.status, 200);
-  assert.match(await response.text(), /Welcome to GhIE-UMaT/);
+test('admin draft preview opens the public welcome page layout', async () => {
+  const [previewResponse, adminResponse] = await Promise.all([
+    fetch(`${base}/?preview=1`),
+    fetch(`${base}/admin/welcome-page.html`),
+  ]);
+  assert.equal(previewResponse.status, 200);
+  assert.equal(adminResponse.status, 200);
+  const [previewHtml, adminHtml] = await Promise.all([
+    previewResponse.text(),
+    adminResponse.text(),
+  ]);
+  assert.match(previewHtml, /href="\/css\/welcome-page\.css"/);
+  assert.match(previewHtml, /id="heroHeading"/);
+  assert.match(adminHtml, /href="\/\?preview=1"/);
+});
+
+test('registration and sign-in pages use GhIE Students Chapter branding', async () => {
+  const paths = [
+    '/auth/login.html',
+    '/admin/login.html',
+    '/member/register.html',
+    '/member/verify-email.html',
+    '/member/payment-result.html',
+  ];
+  const responses = await Promise.all(paths.map((path) => fetch(`${base}${path}`)));
+  const pages = await Promise.all(responses.map((response) => response.text()));
+  responses.forEach((response) => assert.equal(response.status, 200));
+  pages.forEach((html) => {
+    assert.match(html, /GhIE Students Chapter/);
+    assert.doesNotMatch(html, /ClubPoint/);
+    assert.match(html, /<a class="home-arrow" href="\/" aria-label="Go to home page">←<\/a>/);
+  });
+  const registrationPage = pages[paths.indexOf('/member/register.html')];
+  const genderOptions = registrationPage.match(/<label>Gender<select name="gender" required>([\s\S]*?)<\/select><\/label>/);
+  const regionOptions = registrationPage.match(/<label>Region of birth<select name="regionOfBirth" required>([\s\S]*?)<\/select><\/label>/);
+  assert.ok(genderOptions);
+  assert.ok(regionOptions);
+  assert.deepEqual([...genderOptions[1].matchAll(/<option value="([^"]*)"/g)].map(([, value]) => value), ['', 'male', 'female']);
+  assert.deepEqual([...regionOptions[1].matchAll(/<option value="([^"]*)"/g)].map(([, value]) => value), [
+    '', 'Ahafo', 'Ashanti', 'Bono', 'Bono East', 'Central', 'Eastern', 'Greater Accra',
+    'North East', 'Northern', 'Oti', 'Savannah', 'Upper East', 'Upper West', 'Volta',
+    'Western', 'Western North',
+  ]);
 });
