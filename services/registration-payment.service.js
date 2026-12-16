@@ -49,7 +49,7 @@ function callbackUrl(req) {
   }
 }
 
-async function paystackRequest(path, options = {}) {
+async function paystackRequest(path, options = {}, expectArray = false) {
   const secret = requirePaystackSecret();
   let base;
   try {
@@ -75,24 +75,134 @@ async function paystackRequest(path, options = {}) {
     throw new HttpError(502, 'Unable to contact Paystack.');
   }
   const result = await response.json().catch(() => null);
+  if (expectArray) {
+    if (!response.ok || result?.status !== true || !Array.isArray(result.data)) {
+      throw new HttpError(502, paystackFailureMessage(result));
+    }
+    return result.data;
+  }
   return extractPaystackData(response.ok, result);
+}
+
+function paystackFailureMessage(payload) {
+  const detail = typeof payload?.message === 'string'
+    ? payload.message.trim().replace(/\s+/g, ' ').slice(0, 200)
+    : '';
+  return detail ? `Paystack request failed: ${detail}` : 'Paystack request failed.';
 }
 
 function extractPaystackData(httpOk, payload) {
   if (!httpOk || payload?.status !== true || !payload.data ||
       typeof payload.data !== 'object' || Array.isArray(payload.data)) {
-    throw new HttpError(502, 'Paystack request failed.');
+    throw new HttpError(502, paystackFailureMessage(payload));
   }
   return payload.data;
 }
 
+async function resolvePaystackAccount(bankCode, accountNumber) {
+  const query = new URLSearchParams({ account_number: accountNumber, bank_code: bankCode });
+  const data = await paystackRequest(`/bank/resolve?${query}`);
+  if (typeof data.account_name !== 'string' || !data.account_name.trim()) {
+    throw new HttpError(502, 'Paystack did not return a resolved account name.');
+  }
+  return data.account_name;
+}
+
+async function listPaystackBanks(type) {
+  const query = new URLSearchParams({ country: 'ghana', type });
+  return paystackRequest(`/bank?${query}`, {}, true);
+}
+
+async function createPaystackSubaccount(input) {
+  const data = await paystackRequest('/subaccount', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  if (typeof data.subaccount_code !== 'string' || !data.subaccount_code.trim()) {
+    throw new HttpError(502, 'Paystack did not return a subaccount code.');
+  }
+  return data.subaccount_code;
+}
+
+async function updatePaystackSubaccount(code, input) {
+  const data = await paystackRequest(`/subaccount/${encodeURIComponent(code)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+  if (typeof data.subaccount_code !== 'string' || !data.subaccount_code.trim()) {
+    throw new HttpError(502, 'Paystack did not return a subaccount code.');
+  }
+  return data.subaccount_code;
+}
+
+async function createPaystackTransferRecipient(input) {
+  const data = await paystackRequest('/transferrecipient', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  if (typeof data.recipient_code !== 'string' || !data.recipient_code.trim()) {
+    throw new HttpError(502, 'Paystack did not return a transfer recipient code.');
+  }
+  return data.recipient_code;
+}
+
+async function updatePaystackTransferRecipient(code, input) {
+  const data = await paystackRequest(`/transferrecipient/${encodeURIComponent(code)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+  if (typeof data.recipient_code !== 'string' || !data.recipient_code.trim()) {
+    throw new HttpError(502, 'Paystack did not return a transfer recipient code.');
+  }
+  return data.recipient_code;
+}
+
+async function initiatePaystackTransfer(input) {
+  const data = await paystackRequest('/transfer', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  const supportedStatuses = new Set([
+    'pending', 'success', 'failed', 'otp', 'received', 'blocked', 'reversed', 'abandoned',
+  ]);
+  if (typeof data.transfer_code !== 'string' || !data.transfer_code.trim() ||
+      typeof data.status !== 'string' || !supportedStatuses.has(data.status)) {
+    throw new HttpError(502, 'Paystack did not return a valid transfer status.');
+  }
+  return {
+    transferCode: data.transfer_code,
+    status: data.status,
+    message: typeof data.message === 'string' ? data.message.trim().slice(0, 160) : '',
+  };
+}
+
 function checkoutResult(payment) {
+  const amounts = paymentAmountFields(payment);
   return {
     reference: payment.reference,
     authorizationUrl: payment.authorizationUrl,
     accessCode: payment.accessCode,
-    amount: registrationFeeService.formatPesewas(payment.amount),
+    ...amounts,
     currency: payment.currency,
+  };
+}
+
+function paymentAmountFields(payment) {
+  const baseFee = payment.feeSnapshot
+    ? registrationFeeService.feeForGender(payment.feeSnapshot, payment.gender)
+    : payment.amount;
+  const expectedCharge = registrationFeeService.chargeBreakdown(baseFee);
+  const isLegacyBaseCharge = payment.amount === baseFee;
+  if (!Number.isSafeInteger(payment.amount) ||
+      (!isLegacyBaseCharge && payment.amount !== expectedCharge.amount)) {
+    throw new HttpError(409, 'The payment fee breakdown is inconsistent.');
+  }
+  return {
+    baseFee: registrationFeeService.formatPesewas(baseFee),
+    processingFee: registrationFeeService.formatPesewas(
+      isLegacyBaseCharge ? 0 : expectedCharge.processingFee
+    ),
+    amount: registrationFeeService.formatPesewas(payment.amount),
   };
 }
 
@@ -120,10 +230,46 @@ async function resolveApplicationFeeSnapshot(application, data, isEnabled) {
   const schoolSettings = await feeSettingsService.getConfiguredSchoolFeeSettings(data.school);
   const feeSnapshot = feeSnapshotData({ ...schoolSettings, isEnabled }, data.school);
   application.feeSnapshot = feeSnapshot;
-  application.amount = registrationFeeService.feeForGender(feeSnapshot, data.gender);
+  application.amount = registrationFeeService.chargeBreakdown(
+    registrationFeeService.feeForGender(feeSnapshot, data.gender)
+  ).amount;
   application.currency = 'GHS';
   await application.save();
   return feeSnapshot;
+}
+
+async function requireInstitutionPayout(school) {
+  const institution = await Institution.findById(school);
+  if (institution?.payoutMethod === 'mobile_money') {
+    if (!institution.paystackTransferRecipientCode) {
+      throw new HttpError(503, 'Mobile-money payout details are not configured for this institution. Contact your administrator.');
+    }
+    return {
+      method: 'mobile_money',
+      recipientCode: institution.paystackTransferRecipientCode,
+    };
+  }
+  if (!institution?.paystackSubaccountCode) {
+    throw new HttpError(503, 'Payout details are not configured for this institution. Contact your administrator.');
+  }
+  return { method: 'bank', subaccountCode: institution.paystackSubaccountCode };
+}
+
+async function applicationCharge(application, feeSnapshot, gender) {
+  if (application.currency !== feeSnapshot.currency) {
+    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
+  }
+  const breakdown = registrationFeeService.chargeBreakdown(
+    registrationFeeService.feeForGender(feeSnapshot, gender)
+  );
+  if (application.amount !== breakdown.amount) {
+    if (application.amount !== breakdown.baseFee) {
+      throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
+    }
+    application.amount = breakdown.amount;
+    await application.save();
+  }
+  return breakdown;
 }
 
 function registrationDataMatches(stored, submitted) {
@@ -212,7 +358,7 @@ async function findOrCreateApplication(data, amount, feeSnapshot) {
   }
 }
 
-async function startPayment(application, data, amount, req, feeSnapshot) {
+async function startPayment(application, data, amount, req, feeSnapshot, payout) {
   if (application.activePayment) {
     const active = await RegistrationPayment.findById(application.activePayment);
     if (active?.status === 'pending' && active.authorizationUrl) return checkoutResult(active);
@@ -229,6 +375,12 @@ async function startPayment(application, data, amount, req, feeSnapshot) {
     }
   }
 
+  const baseFee = registrationFeeService.feeForGender(feeSnapshot, data.gender);
+  const breakdown = registrationFeeService.chargeBreakdown(baseFee);
+  if (breakdown.amount !== amount) {
+    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
+  }
+
   const payment = await RegistrationPayment.create({
     application: application._id,
     reference: `cp_${crypto.randomBytes(16).toString('hex')}`,
@@ -237,6 +389,8 @@ async function startPayment(application, data, amount, req, feeSnapshot) {
     amount,
     currency: PAYSTACK_CURRENCY,
     feeSnapshot,
+    payoutRecipientCode: payout.method === 'mobile_money' ? payout.recipientCode : undefined,
+    payoutStatus: payout.method === 'mobile_money' ? 'ready' : 'not_required',
     status: 'pending',
   });
   const claimed = await RegistrationApplication.findOneAndUpdate(
@@ -255,28 +409,37 @@ async function startPayment(application, data, amount, req, feeSnapshot) {
   }
 
   try {
+    const paystackPayload = {
+      email: data.email,
+      amount,
+      currency: PAYSTACK_CURRENCY,
+      reference: payment.reference,
+      callback_url: callbackUrl(req),
+      metadata: {
+        registration_id: String(application._id),
+        registration_payment_id: String(payment._id),
+        applicant_gender: data.gender,
+        fee_amount_pesewas: baseFee,
+        processing_fee_pesewas: breakdown.processingFee,
+        charged_amount_pesewas: amount,
+        fee_currency: PAYSTACK_CURRENCY,
+        fee_snapshot_updated_at: feeSnapshot.updatedAt?.toISOString() || null,
+        custom_fields: [
+          { display_name: 'Registration ID', variable_name: 'registration_id', value: String(application._id) },
+          { display_name: 'Applicant gender', variable_name: 'applicant_gender', value: data.gender },
+          { display_name: 'Registration fee (pesewas)', variable_name: 'fee_amount_pesewas', value: String(baseFee) },
+          { display_name: 'Processing fee (pesewas)', variable_name: 'processing_fee_pesewas', value: String(breakdown.processingFee) },
+          { display_name: 'Charged amount (pesewas)', variable_name: 'charged_amount_pesewas', value: String(amount) },
+        ],
+      },
+    };
+    if (payout.method === 'bank') {
+      paystackPayload.subaccount = payout.subaccountCode;
+      paystackPayload.bearer = 'account';
+    }
     const dataFromPaystack = await paystackRequest('/transaction/initialize', {
       method: 'POST',
-      body: JSON.stringify({
-        email: data.email,
-        amount,
-        currency: PAYSTACK_CURRENCY,
-        reference: payment.reference,
-        callback_url: callbackUrl(req),
-        metadata: {
-          registration_id: String(application._id),
-          registration_payment_id: String(payment._id),
-          applicant_gender: data.gender,
-          fee_amount_pesewas: amount,
-          fee_currency: PAYSTACK_CURRENCY,
-          fee_snapshot_updated_at: feeSnapshot.updatedAt?.toISOString() || null,
-          custom_fields: [
-            { display_name: 'Registration ID', variable_name: 'registration_id', value: String(application._id) },
-            { display_name: 'Applicant gender', variable_name: 'applicant_gender', value: data.gender },
-            { display_name: 'Fee amount (pesewas)', variable_name: 'fee_amount_pesewas', value: String(amount) },
-          ],
-        },
-      }),
+      body: JSON.stringify(paystackPayload),
     });
     if (!dataFromPaystack.authorization_url || !dataFromPaystack.access_code ||
         dataFromPaystack.reference !== payment.reference) {
@@ -360,12 +523,10 @@ async function initializePaymentForApplication(registrationId, req) {
     data,
     currentSettings.isEnabled
   );
-  const amount = registrationFeeService.feeForGender(feeSnapshot, data.gender);
-  if (application.currency !== feeSnapshot.currency || application.amount !== amount) {
-    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
-  }
+  const breakdown = await applicationCharge(application, feeSnapshot, data.gender);
   await assertMemberNotRegistered(data);
-  return startPayment(application, data, amount, req, feeSnapshot);
+  const payout = await requireInstitutionPayout(data.school);
+  return startPayment(application, data, breakdown.amount, req, feeSnapshot, payout);
 }
 
 async function initializePayment(input, req) {
@@ -385,6 +546,148 @@ function transactionMatches(payment, data) {
 
 function paymentIsSuccessful(payment) {
   return Boolean(payment && (payment.status === 'success' || payment.status === 'successful'));
+}
+
+async function processInstitutionPayout(paymentId) {
+  const payment = await RegistrationPayment.findById(paymentId);
+  if (!payment || !paymentIsSuccessful(payment) || !payment.payoutRecipientCode) return null;
+  if (payment.payoutStatus !== 'ready') return payment.payoutStatus;
+
+  const payoutReference = `cpmo_${crypto.randomBytes(16).toString('hex')}`;
+  const claimed = await RegistrationPayment.findOneAndUpdate(
+    {
+      _id: payment._id,
+      status: { $in: ['success', 'successful'] },
+      payoutStatus: 'ready',
+      payoutRecipientCode: payment.payoutRecipientCode,
+    },
+    {
+      $set: {
+        payoutStatus: 'processing',
+        payoutReference,
+        payoutAttemptedAt: new Date(),
+      },
+      $inc: { payoutAttempts: 1 },
+      $unset: { payoutError: 1 },
+    },
+    { new: true }
+  );
+  if (!claimed) {
+    const latest = await RegistrationPayment.findById(payment._id);
+    return latest?.payoutStatus || null;
+  }
+
+  let transfer;
+  try {
+    const amount = registrationFeeService.feeForGender(claimed.feeSnapshot, claimed.gender);
+    transfer = await initiatePaystackTransfer({
+      source: 'balance',
+      amount,
+      currency: 'GHS',
+      recipient: claimed.payoutRecipientCode,
+      reference: payoutReference,
+      reason: 'Institution registration fee',
+    });
+  } catch (error) {
+    await RegistrationPayment.updateOne(
+      { _id: claimed._id, payoutReference, payoutStatus: 'processing' },
+      {
+        $set: {
+          payoutStatus: 'failed',
+          payoutError: String(error.message || 'Unable to initiate institution payout.').slice(0, 200),
+        },
+      }
+    );
+    return 'failed';
+  }
+
+  await RegistrationPayment.updateOne(
+    { _id: claimed._id, payoutReference, payoutStatus: 'processing' },
+    {
+      $set: {
+        payoutStatus: transfer.status,
+        payoutTransferCode: transfer.transferCode,
+        ...(transfer.status === 'otp'
+          ? { payoutError: 'Paystack requires transfer OTP approval before this payout can continue.' }
+          : transfer.status === 'failed'
+            ? {
+              payoutError: transfer.message ||
+                'Paystack reports that the institution transfer failed.',
+            }
+            : {}),
+      },
+      ...(['otp', 'failed'].includes(transfer.status) ? {} : { $unset: { payoutError: 1 } }),
+    }
+  );
+  return transfer.status;
+}
+
+async function retryInstitutionPayout(reference) {
+  await db.connectDB();
+  const cleanReference = String(reference || '').trim();
+  if (!cleanReference || cleanReference.length > 100) {
+    throw new HttpError(400, 'A valid payment reference is required.');
+  }
+  const payment = await RegistrationPayment.findOne({ reference: cleanReference });
+  if (!payment) throw new HttpError(404, 'Payment reference was not found.');
+  if (!paymentIsSuccessful(payment) || !payment.payoutRecipientCode) {
+    throw new HttpError(409, 'This payment has no eligible mobile-money payout.');
+  }
+  if (payment.payoutStatus !== 'failed') {
+    throw new HttpError(409, 'Only failed institution payouts can be retried.');
+  }
+  const retry = await RegistrationPayment.findOneAndUpdate(
+    {
+      _id: payment._id,
+      status: { $in: ['success', 'successful'] },
+      payoutStatus: 'failed',
+    },
+    {
+      $set: { payoutStatus: 'ready' },
+      $unset: { payoutError: 1 },
+    },
+    { new: true }
+  );
+  if (!retry) throw new HttpError(409, 'The institution payout changed before it could be retried.');
+  const status = await processInstitutionPayout(retry._id);
+  return { reference: cleanReference, payoutStatus: status };
+}
+
+async function processTransferWebhook(eventName, data) {
+  if (!data || typeof data.reference !== 'string' || !data.reference) {
+    throw new HttpError(400, 'Paystack transfer event is incomplete.');
+  }
+  await db.connectDB();
+  const payment = await RegistrationPayment.findOne({ payoutReference: data.reference });
+  if (!payment) return { received: true, ignored: true };
+
+  const payoutStatus = eventName === 'transfer.success'
+    ? 'success'
+    : eventName === 'transfer.reversed' ? 'reversed' : 'failed';
+  const changes = {
+    payoutStatus,
+    ...(typeof data.transfer_code === 'string' ? { payoutTransferCode: data.transfer_code } : {}),
+  };
+  if (payoutStatus === 'failed') {
+    changes.payoutError = String(data.reason || 'Paystack reports that the transfer failed.').slice(0, 200);
+  }
+  const updated = await RegistrationPayment.findOneAndUpdate(
+    {
+      _id: payment._id,
+      payoutReference: data.reference,
+      payoutStatus: { $in: ['processing', 'pending', 'otp', 'received', 'blocked'] },
+    },
+    {
+      $set: changes,
+      ...(payoutStatus === 'failed' ? {} : { $unset: { payoutError: 1 } }),
+    },
+    { new: true }
+  );
+  return {
+    received: true,
+    status: updated?.payoutStatus || payment.payoutStatus,
+    reference: payment.reference,
+  };
 }
 
 function metadataMatchesPayment(payment, transaction) {
@@ -599,6 +902,7 @@ async function finalizePayment(paymentId, transaction) {
     return successResult(payment, member);
   });
 
+  await processInstitutionPayout(paymentId);
   if (verificationEmail) {
     try {
       await emailService.sendVerificationEmail(verificationEmail.email, verificationEmail.rawToken);
@@ -620,7 +924,7 @@ function successResult(payment, member) {
   return {
     status: 'success',
     reference: payment.reference,
-    amount: registrationFeeService.formatPesewas(payment.amount),
+    ...paymentAmountFields(payment),
     currency: payment.currency,
     member: publicMember(member),
   };
@@ -630,7 +934,7 @@ function paymentStatusResult(payment, status = payment.status) {
   return {
     status,
     reference: payment.reference,
-    amount: registrationFeeService.formatPesewas(payment.amount),
+    ...paymentAmountFields(payment),
     currency: payment.currency,
   };
 }
@@ -653,6 +957,7 @@ async function verifyPayment(reference) {
     if (application.member.isVerified !== true) {
       await emailVerificationService.resendVerificationEmail(application.member.email);
     }
+    await processInstitutionPayout(payment._id);
     return successResult(payment, application.member);
   }
   const application = await loadPaymentApplication(payment);
@@ -696,11 +1001,9 @@ async function retryPayment(reference, req) {
   if (!settings.isEnabled) throw new HttpError(403, 'Member registration payments are currently disabled.');
   const data = registrationService.prepareRegistration(application.registrationData.toObject());
   const feeSnapshot = await resolveApplicationFeeSnapshot(application, data, settings.isEnabled);
-  const amount = registrationFeeService.feeForGender(feeSnapshot, application.registrationData.gender);
-  if (application.amount !== amount || application.currency !== feeSnapshot.currency) {
-    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
-  }
-  return startPayment(application, data, amount, req, feeSnapshot);
+  const breakdown = await applicationCharge(application, feeSnapshot, data.gender);
+  const payout = await requireInstitutionPayout(data.school);
+  return startPayment(application, data, breakdown.amount, req, feeSnapshot, payout);
 }
 
 function parseWebhookSignature(header, nowMs = Date.now()) {
@@ -764,6 +1067,9 @@ async function processWebhook(rawBody, signature) {
   } catch {
     throw new HttpError(400, 'Paystack webhook body is not valid JSON.');
   }
+  if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event?.event)) {
+    return processTransferWebhook(event.event, event.data);
+  }
   if (event?.event !== 'charge.success') return { received: true, ignored: true };
   const data = event.data;
   if (!data?.reference || data.status !== 'success') {
@@ -790,6 +1096,15 @@ module.exports = {
   retryPayment,
   processWebhook,
   extractPaystackData,
+  resolvePaystackAccount,
+  listPaystackBanks,
+  createPaystackSubaccount,
+  updatePaystackSubaccount,
+  createPaystackTransferRecipient,
+  updatePaystackTransferRecipient,
+  initiatePaystackTransfer,
+  processInstitutionPayout,
+  retryInstitutionPayout,
   parseWebhookSignature,
   validWebhookSignature,
   transactionMatches,

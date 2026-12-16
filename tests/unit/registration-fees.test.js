@@ -15,6 +15,20 @@ test('GHS amounts convert to integer pesewas without rounding', () => {
   assert.throws(() => feeService.parseGhsToPesewas('90071992547410', 'fee'), /too large/);
 });
 
+test('processing fees are added and rounded to the nearest pesewa', () => {
+  assert.deepEqual(feeService.chargeBreakdown(5000), {
+    baseFee: 5000,
+    processingFee: 98,
+    amount: 5098,
+  });
+  assert.deepEqual(feeService.chargeBreakdown(26000), {
+    baseFee: 26000,
+    processingFee: 507,
+    amount: 26507,
+  });
+  assert.throws(() => feeService.chargeBreakdown(-1), /non-negative/);
+});
+
 test('male and female registration choices use their matching fee', () => {
   assert.deepEqual(feeService.DEFAULTS, {
     maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true,
@@ -105,6 +119,13 @@ test('Paystack API success and transaction success are evaluated independently',
     status: false,
     data: { status: 'success', reference: 'cp_untrusted' },
   }), /Paystack request failed/);
+  assert.throws(
+    () => paymentService.extractPaystackData(false, {
+      status: false,
+      message: 'Could not resolve account name. Check parameters or try again.',
+    }),
+    /Paystack request failed: Could not resolve account name/
+  );
 });
 
 test('verified transaction comparisons bind reference, pesewas, currency, and applicant email', () => {

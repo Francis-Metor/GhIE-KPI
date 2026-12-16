@@ -26,6 +26,7 @@ const welcomePageService = require('../../services/welcome-page.service');
 const memberDocumentService = require('../../services/member-document.service');
 const indexImageService = require('../../services/index-image.service');
 const schoolService = require('../../services/school.service');
+const institutionPayoutService = require('../../services/institution-payout.service');
 const app = require('../../server');
 
 let server, base;
@@ -144,13 +145,14 @@ test('email verification page is served as a public static page', async () => {
   assert.match(await response.text(), /id="verifyEmailButton"/);
 });
 
-test('administration dashboard exposes the school manager and its CRUD wiring', async () => {
+test('administration dashboard exposes institution payout setup and its CRUD wiring', async () => {
   const page = await call('/admin/administration.html');
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /<h2>Manage Schools<\/h2>/);
+  assert.match(html, /<h2>Manage Institutions<\/h2>/);
   assert.match(html, /id="schoolAddForm"/);
   assert.match(html, /id="schoolRows"/);
+  assert.match(html, /Payout account/);
   assert.match(html, /id="subAdminPanel" hidden/);
   assert.match(html, /id="subAdminAddForm"/);
   assert.match(html, /id="subAdminSchool"/);
@@ -160,6 +162,21 @@ test('administration dashboard exposes the school manager and its CRUD wiring', 
   assert.equal(script.status, 200);
   const javascript = await script.text();
   assert.match(javascript, /\/api\/admin\/schools\?includeInactive=true/);
+  assert.match(javascript, /\/api\/admin\/payout-banks\?type=/);
+  assert.match(javascript, /resolve-account\?/);
+  assert.match(javascript, /\/payout`/);
+  assert.match(javascript, /Bank Account/);
+  assert.match(javascript, /Mobile Money/);
+  assert.match(javascript, /data-payout-verify/);
+  assert.match(javascript, /data-payout-save/);
+  assert.match(javascript, /Review the resolved account name/);
+  assert.match(javascript, /Paystack does not resolve mobile-money account names/);
+  assert.match(javascript, /create the Paystack mobile-money recipient/);
+  assert.match(javascript, /Confirm &amp; Save/);
+  assert.match(javascript, /data-payout-save disabled/);
+  assert.match(javascript, /form\.dataset\.verified === 'true'/);
+  assert.match(javascript, /method: 'PUT', body: \{ payoutMethod, bankCode, accountNumber \}/);
+  assert.match(javascript, /result\.account_name/);
   assert.match(javascript, /method: 'POST', body: \{ name:/);
   assert.match(javascript, /method: 'PATCH'/);
   assert.match(javascript, /\/api\/auth\/me/);
@@ -170,6 +187,7 @@ test('administration dashboard exposes the school manager and its CRUD wiring', 
   assert.equal(subAdminPage.status, 200);
   const subAdminHtml = await subAdminPage.text();
   assert.match(subAdminHtml, /GhIE Student Chapter Admin Panel/);
+  assert.match(subAdminHtml, /class="top admin-subadmin-topbar"/);
   assert.match(subAdminHtml, /id="signOut" type="button" class="admin-signout"/);
   assert.match(subAdminHtml, /id="assignedSchoolName"/);
   assert.match(subAdminHtml, /id="memberSearchForm"/);
@@ -454,6 +472,96 @@ test('school CRUD routes require admins and support list, create, edit, and soft
   assert.equal(deleted.status, 200);
   assert.equal((await deleted.json()).school.active, false);
   assert.equal(deactivate.mock.calls[0].arguments[0], schoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('institution account resolution is admin-only and returns the resolved Paystack preview', async () => {
+  const institutionId = '507f1f77bcf86cd799439011';
+  const endpoint = `/api/admin/institutions/${institutionId}/resolve-account`;
+  assert.equal((await call(`${endpoint}?bankCode=057&accountNumber=0123456789`)).status, 401);
+  assert.equal((await call('/api/admin/payout-banks')).status, 401);
+
+  stubUser({
+    _id: 'member-1', role: 'member', status: 'active',
+    member: { _id: 'member-1', status: 'active' },
+  });
+  const memberRequests = await Promise.all([
+    call(`${endpoint}?bankCode=057&accountNumber=0123456789`, { token: tokenFor('member') }),
+    call('/api/admin/payout-banks?type=mobile_money', { token: tokenFor('member') }),
+  ]);
+  assert.deepEqual(memberRequests.map((response) => response.status), [403, 403]);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const subSchoolId = '507f1f77bcf86cd799439012';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: subSchoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: subSchoolId,
+    status: 'active',
+  });
+  const subSave = await call(`/api/admin/institutions/${institutionId}/payout`, {
+    method: 'PUT',
+    token: subToken,
+    body: { payoutMethod: 'bank', bankCode: '057', accountNumber: '0123456789' },
+  });
+  assert.equal(subSave.status, 403);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({ _id: 'admin-1', role: 'admin', status: 'active' });
+  const resolveAccount = test.mock.method(
+    institutionPayoutService,
+    'resolveAccount',
+    async () => ({ account_name: 'Resolved Account' })
+  );
+  const response = await call(`${endpoint}?bankCode=057&accountNumber=0123456789`, {
+    token: tokenFor('admin'),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { account_name: 'Resolved Account' });
+  assert.deepEqual(resolveAccount.mock.calls[0].arguments, [
+    institutionId,
+    { bankCode: '057', accountNumber: '0123456789' },
+  ]);
+  const listPayoutBanks = test.mock.method(
+    institutionPayoutService,
+    'listPayoutBanks',
+    async () => ({ banks: [{ name: 'MTN', type: 'mobile_money' }] })
+  );
+  const banksResponse = await call('/api/admin/payout-banks?type=mobile_money', {
+    token: tokenFor('admin'),
+  });
+  assert.equal(banksResponse.status, 200);
+  assert.deepEqual(await banksResponse.json(), {
+    banks: [{ name: 'MTN', type: 'mobile_money' }],
+  });
+  assert.equal(listPayoutBanks.mock.calls[0].arguments[0], 'mobile_money');
+  const savePayoutSettings = test.mock.method(
+    institutionPayoutService,
+    'savePayoutSettings',
+    async (id, input) => ({ _id: id, ...input, accountName: 'Paystack Resolved Name' })
+  );
+  const savedPayout = await call(`/api/admin/institutions/${institutionId}/payout`, {
+    method: 'PUT',
+    token: tokenFor('admin'),
+    body: { payoutMethod: 'bank', bankCode: '057', accountNumber: '0123456789' },
+  });
+  assert.equal(savedPayout.status, 200);
+  assert.deepEqual((await savedPayout.json()).institution, {
+    _id: institutionId,
+    payoutMethod: 'bank',
+    bankCode: '057',
+    accountNumber: '0123456789',
+    accountName: 'Paystack Resolved Name',
+  });
+  assert.deepEqual(savePayoutSettings.mock.calls[0].arguments, [
+    institutionId,
+    { payoutMethod: 'bank', bankCode: '057', accountNumber: '0123456789' },
+  ]);
 
   test.mock.restoreAll();
   test.mock.method(db, 'connectDB', async () => mongoose);
@@ -830,6 +938,40 @@ test('administrator payment history is paginated, searchable, and authorized', a
   });
   test.mock.restoreAll();
   test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('mobile-money payout retries are restricted to super admins', async () => {
+  const endpoint = '/api/admin/registration-payments/cp_retry/retry-payout';
+  assert.equal((await call(endpoint, { method: 'POST' })).status, 401);
+
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: '507f1f77bcf86cd799439011',
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: '507f1f77bcf86cd799439011',
+    status: 'active',
+  });
+  assert.equal((await call(endpoint, { method: 'POST', token: subToken })).status, 403);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({ _id: 'super-user', role: 'admin', adminRole: 'super', status: 'active' });
+  const retry = test.mock.method(registrationPaymentService, 'retryInstitutionPayout', async (reference) => ({
+    reference,
+    payoutStatus: 'pending',
+  }));
+  const response = await call(endpoint, {
+    method: 'POST',
+    token: tokenFor('admin'),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    reference: 'cp_retry',
+    payoutStatus: 'pending',
+  });
+  assert.deepEqual(retry.mock.calls[0].arguments, ['cp_retry']);
+  test.mock.restoreAll();
 });
 
 test('Paystack webhook route preserves raw bytes and exempts only the exact signed endpoint from CSRF', async () => {

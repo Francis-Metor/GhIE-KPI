@@ -39,6 +39,15 @@ test('Institution stores a trimmed unique name and defaults to active', async ()
   assert.ok(institution.createdAt instanceof Date);
   assert.equal(M.Institution.collection.name, 'institutions');
   assert.equal(M.Institution.schema.path('name').options.unique, true);
+  assert.equal(M.Institution.schema.path('payoutMethod').instance, 'String');
+  assert.deepEqual(M.Institution.schema.path('payoutMethod').enumValues, ['bank', 'mobile_money']);
+  assert.equal(M.Institution.schema.path('bankCode').instance, 'String');
+  assert.equal(M.Institution.schema.path('accountNumber').instance, 'String');
+  assert.equal(M.Institution.schema.path('accountName').instance, 'String');
+  assert.equal(M.Institution.schema.path('paystackSubaccountCode').instance, 'String');
+  assert.equal(M.Institution.schema.path('paystackTransferRecipientCode').instance, 'String');
+  assert.equal(M.Institution.schema.path('payoutVerifiedAt').instance, 'Date');
+  await bad(new M.Institution({ name: 'Invalid payout', payoutMethod: 'cash' }), 'payoutMethod');
 });
 
 test('FeeSettings are unique per school and default fees to zero', async () => {
@@ -131,6 +140,7 @@ test('registration payment records use integer pesewas and pending applications 
     feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
   });
   assert.equal(payment.status, 'pending');
+  assert.equal(payment.payoutStatus, 'not_required');
   await good(payment);
   for (const status of ['pending', 'success', 'failed', 'abandoned', 'reversed']) {
     const candidate = new M.RegistrationPayment({

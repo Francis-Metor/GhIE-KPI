@@ -4,6 +4,7 @@ const { RegistrationFeeSettings, AuditLog } = require('../models');
 const { runInTransaction } = require('../lib/db/withTransaction');
 
 const SETTINGS_ID = 'registration-fees';
+const PROCESSING_FEE_RATE = 0.0195;
 const DEFAULTS = { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true };
 
 function parseGhsToPesewas(value, label) {
@@ -22,6 +23,15 @@ function parseGhsToPesewas(value, label) {
 
 function formatPesewas(amount) {
   return `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`;
+}
+
+function chargeBreakdown(baseFee) {
+  if (!Number.isSafeInteger(baseFee) || baseFee < 0) {
+    throw new HttpError(400, 'Base fee must be a non-negative GHS amount in pesewas.');
+  }
+  const amount = Math.round(baseFee * (1 + PROCESSING_FEE_RATE));
+  if (!Number.isSafeInteger(amount)) throw new HttpError(400, 'Charged amount is too large.');
+  return { baseFee, processingFee: amount - baseFee, amount };
 }
 
 async function ensureSettings() {
@@ -128,8 +138,10 @@ function feeForGender(settings, gender) {
 module.exports = {
   SETTINGS_ID,
   DEFAULTS,
+  PROCESSING_FEE_RATE,
   parseGhsToPesewas,
   formatPesewas,
+  chargeBreakdown,
   ensureSettings,
   getPublicSettings,
   getAdminSettings,

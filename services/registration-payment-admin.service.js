@@ -75,6 +75,11 @@ async function listRegistrationPayments(query = {}) {
         reference: payment.reference,
         status: payment.status === 'successful' ? 'success' : payment.status,
         paymentDate: payment.paidAt || payment.verifiedAt || payment.createdAt,
+        institutionPayoutStatus: payment.payoutStatus || 'not_required',
+        institutionPayoutError: payment.payoutError || null,
+        canRetryInstitutionPayout: Boolean(
+          paymentIsSuccessful(payment) && payment.payoutRecipientCode && payment.payoutStatus === 'failed'
+        ),
         memberActivationStatus: member
           ? member.status
           : application?.status === 'completed' ? 'completed' : 'pending',
@@ -85,6 +90,10 @@ async function listRegistrationPayments(query = {}) {
     total,
     pages: Math.ceil(total / limit),
   };
+}
+
+function paymentIsSuccessful(payment) {
+  return payment.status === 'success' || payment.status === 'successful';
 }
 
 module.exports = { listRegistrationPayments };

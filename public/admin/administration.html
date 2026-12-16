@@ -4,15 +4,15 @@
 <body><div id="adminShell"></div><main class="page"><div class="page-heading"><p class="eyebrow">Access</p><h1>Administration</h1><p class="muted">Manage administrator accounts and access.</p></div>
 <section class="card"><h2>Administrators</h2><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody id="adminRows"></tbody></table></section>
 <section class="card">
-  <h2>Manage Schools</h2>
+  <h2>Manage Institutions</h2>
   <form id="schoolAddForm" class="form-grid">
-    <label>School name<input name="name" required /></label>
-    <button type="submit">Add school</button>
+    <label>Institution name<input name="name" required /></label>
+    <button type="submit">Add institution</button>
   </form>
   <p id="schoolMsg" class="msg" role="status" aria-live="polite"></p>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>School</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Institution</th><th>Status</th><th>Payout account</th><th>Actions</th></tr></thead>
       <tbody id="schoolRows"></tbody>
     </table>
   </div>
@@ -56,7 +56,7 @@
   </form>
   <p id="paymentListMsg" class="msg" role="status"></p>
   <div class="table-wrap"><table>
-    <thead><tr><th>Applicant</th><th>Email</th><th>Gender</th><th>Fee</th><th>Reference</th><th>Status</th><th>Payment date</th><th>Member account</th></tr></thead>
+    <thead><tr><th>Applicant</th><th>Email</th><th>Gender</th><th>Fee</th><th>Reference</th><th>Status</th><th>Institution payout</th><th>Payment date</th><th>Member account</th></tr></thead>
     <tbody id="registrationPaymentRows"></tbody>
   </table></div>
   <div class="form-grid">
@@ -66,4 +66,22 @@
   </div>
 </section>
 <section class="card"><h2>Add an administrator</h2><form id="addForm" class="form-grid"><label>Name<input name="displayName" /></label><label>Email<input type="email" name="email" required /></label><label>Reference number<input type="password" name="reference" required minlength="6" /></label><button type="submit">Add administrator</button></form><p id="msg" class="msg" role="status"></p></section>
-</main><style>.fee-toggle { display: flex; align-items: center; gap: .5rem; } .fee-toggle input { width: auto; margin: 0; } .school-rename-form { display: flex; align-items: center; gap: .4rem; } .school-rename-form input { min-width: 10rem; margin: 0; } .school-rename-form button { flex: 0 0 auto; }</style><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>
+</main><style>
+  .fee-toggle { display: flex; align-items: center; gap: .5rem; }
+  .fee-toggle input { width: auto; margin: 0; }
+  .school-rename-form { display: flex; align-items: center; gap: .4rem; }
+  .school-rename-form input { min-width: 10rem; margin: 0; }
+  .school-rename-form button { flex: 0 0 auto; }
+  .institution-payout-panel { padding: 1rem; background: #f7f9fb; border: 1px solid #dde2e8; border-radius: 8px; }
+  .institution-payout-panel h3 { margin-top: 0; color: var(--navy); }
+  .payout-method-options { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0 0 1rem; }
+  .payout-method-options label { display: flex; align-items: center; gap: .45rem; margin: 0; }
+  .payout-method-options input { width: auto; margin: 0; }
+  .payout-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; }
+  .payout-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+  .payout-actions button { margin: 0; }
+  .payout-preview { padding: .75rem; background: #fff; border: 1px solid #a9c5bb; border-radius: 6px; color: var(--navy); }
+  .payout-preview strong { margin-right: .4rem; }
+  .payout-preview [data-resolved-name] { font-size: 1.05rem; font-weight: 700; }
+  @media (max-width: 760px) { .payout-fields { grid-template-columns: 1fr; } }
+</style><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>

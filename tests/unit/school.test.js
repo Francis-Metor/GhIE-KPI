@@ -31,6 +31,7 @@ test('createSchool trims names and rejects missing or unexpected fields', async 
   assert.deepEqual(create.mock.calls[0].arguments[0], { name: 'UMaT' });
   await assert.rejects(schoolService.createSchool({ name: '  ' }), { status: 400 });
   await assert.rejects(schoolService.createSchool({ name: 'UMaT', active: false }), { status: 400 });
+  await assert.rejects(schoolService.createSchool({ name: 'UMaT', accountName: 'Typed name' }), { status: 400 });
   await assert.rejects(schoolService.createSchool(null), { status: 400 });
   assert.equal(create.mock.calls.length, 1);
 });
@@ -47,6 +48,7 @@ test('updateSchool validates patch fields and applies only allowed changes', asy
   await assert.rejects(schoolService.updateSchool(schoolId, { active: 'false' }), { status: 400 });
   await assert.rejects(schoolService.updateSchool(schoolId, { name: '  ' }), { status: 400 });
   await assert.rejects(schoolService.updateSchool(schoolId, { createdAt: new Date() }), { status: 400 });
+  await assert.rejects(schoolService.updateSchool(schoolId, { accountName: 'Typed name' }), { status: 400 });
   assert.equal(findByIdAndUpdate.mock.calls.length, 0);
 
   const updated = await schoolService.updateSchool(schoolId, { name: '  UMaT  ', active: false });

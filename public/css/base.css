@@ -2,6 +2,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
 a { color: var(--teal); }
 .top { background: var(--navy); color: var(--white); padding: .9rem 1.5rem; display: flex; align-items: center; gap: 1rem; border-bottom: 4px solid var(--gold); }
+.admin-subadmin-topbar { position: sticky; top: 0; z-index: 21; }
 .top .brand { padding: 0; border: 0; font-size: 1.2rem; }
 .home-arrow { display: inline-flex; width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; align-items: center; justify-content: center; color: #fff; font-size: 1.8rem; line-height: 1; text-decoration: none; }
 .home-arrow:hover { color: #fff; }

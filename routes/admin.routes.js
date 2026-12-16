@@ -10,8 +10,10 @@ const memberAdminService = require('../services/member-admin.service');
 const registrationFeeService = require('../services/registration-fee.service');
 const feeSettingsService = require('../services/fee-settings.service');
 const registrationPaymentAdminService = require('../services/registration-payment-admin.service');
+const registrationPaymentService = require('../services/registration-payment.service');
 const memberExportService = require('../services/member-export.service');
 const schoolService = require('../services/school.service');
+const institutionPayoutService = require('../services/institution-payout.service');
 
 router.use(requireRole('admin'));
 router.use('/sub-admins', require('./admin-sub-admin.routes'));
@@ -46,6 +48,10 @@ router.get('/registration-payments', asyncHandler(async (req, res) => {
   res.json(await registrationPaymentAdminService.listRegistrationPayments(req.query));
 }));
 
+router.post('/registration-payments/:reference/retry-payout', requireSuperAdmin, asyncHandler(async (req, res) => {
+  res.json(await registrationPaymentService.retryInstitutionPayout(req.params.reference));
+}));
+
 router.get('/schools', requireSuperAdmin, asyncHandler(async (req, res) => {
   res.json({ schools: await schoolService.listSchools(req.query.includeInactive) });
 }));
@@ -60,6 +66,20 @@ router.patch('/schools/:id', requireSuperAdmin, asyncHandler(async (req, res) =>
 
 router.delete('/schools/:id', requireSuperAdmin, asyncHandler(async (req, res) => {
   res.json({ school: await schoolService.deactivateSchool(req.params.id) });
+}));
+
+router.get('/institutions/:id/resolve-account', asyncHandler(async (req, res) => {
+  res.json(await institutionPayoutService.resolveAccount(req.params.id, req.query));
+}));
+
+router.get('/payout-banks', asyncHandler(async (req, res) => {
+  res.json(await institutionPayoutService.listPayoutBanks(req.query.type));
+}));
+
+router.put('/institutions/:id/payout', requireSuperAdmin, asyncHandler(async (req, res) => {
+  res.json({
+    institution: await institutionPayoutService.savePayoutSettings(req.params.id, req.body || {}),
+  });
 }));
 
 router.get('/members', requireSubAdminScope, asyncHandler(async (req, res) => {

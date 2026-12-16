@@ -17,7 +17,8 @@ async function verifyPayment() {
   links.hidden = true;
   try {
     const result = await api(`/api/payments/verify/${encodeURIComponent(reference)}`);
-    paymentDetails.textContent = `Amount: GHS ${result.amount} · Reference: ${result.reference}`;
+    paymentDetails.textContent =
+      `Registration fee: GHS ${result.baseFee} + processing fee: GHS ${result.processingFee} = GHS ${result.amount} · Reference: ${result.reference}`;
     if (result.status === 'success') {
       title.textContent = 'Registration complete';
       message.className = 'msg ok';

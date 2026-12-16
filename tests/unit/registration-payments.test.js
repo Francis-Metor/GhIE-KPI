@@ -65,6 +65,7 @@ function fixture() {
     gender: member.gender,
     amount: 23000,
     currency: 'GHS',
+    feeSnapshot: { maleFee: 22560, femaleFee: 24000, currency: 'GHS' },
     status: 'pending',
   };
   const transaction = {
@@ -169,6 +170,112 @@ function registrationInput(overrides = {}) {
     ...overrides,
   };
 }
+
+test('Paystack account resolution calls the Resolve Account Number endpoint', async (t) => {
+  let requestUrl;
+  let requestOptions;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return {
+      ok: true,
+      json: async () => ({ status: true, data: { account_name: 'Resolved Account' } }),
+    };
+  });
+
+  const name = await paymentService.resolvePaystackAccount('057', '0123456789');
+  assert.equal(name, 'Resolved Account');
+  assert.equal(
+    requestUrl,
+    'https://api.paystack.co/bank/resolve?account_number=0123456789&bank_code=057'
+  );
+  assert.equal(requestOptions.method, undefined);
+  assert.equal(requestOptions.headers.Authorization, 'Bearer sk_test_controlled');
+});
+
+test('Paystack bank listing filters Ghana by the requested payout channel', async (t) => {
+  let requestUrl;
+  t.mock.method(global, 'fetch', async (url) => {
+    requestUrl = url;
+    return {
+      ok: true,
+      json: async () => ({ status: true, data: [{ name: 'MTN', type: 'mobile_money' }] }),
+    };
+  });
+
+  const banks = await paymentService.listPaystackBanks('mobile_money');
+  assert.deepEqual(banks, [{ name: 'MTN', type: 'mobile_money' }]);
+  assert.equal(requestUrl, 'https://api.paystack.co/bank?country=ghana&type=mobile_money');
+});
+
+test('Paystack subaccount helpers create and update using the requested settlement details', async (t) => {
+  const requests = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    requests.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({ status: true, data: { subaccount_code: 'ACCT_123' } }),
+    };
+  });
+  const details = {
+    business_name: 'UMaT (Tarkwa)',
+    settlement_bank: '057',
+    account_number: '0123456789',
+    percentage_charge: 1.95,
+  };
+
+  assert.equal(await paymentService.createPaystackSubaccount(details), 'ACCT_123');
+  assert.equal(await paymentService.updatePaystackSubaccount('ACCT_123', details), 'ACCT_123');
+  assert.equal(requests[0].url, 'https://api.paystack.co/subaccount');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.equal(requests[1].url, 'https://api.paystack.co/subaccount/ACCT_123');
+  assert.equal(requests[1].options.method, 'PUT');
+  for (const request of requests) {
+    assert.deepEqual(JSON.parse(request.options.body), details);
+    assert.equal(request.options.headers.Authorization, 'Bearer sk_test_controlled');
+  }
+});
+
+test('Paystack mobile-money payout helpers create recipients and initiate transfers', async (t) => {
+  const requests = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    requests.push({ url, options });
+    const data = url.endsWith('/transfer')
+      ? { transfer_code: 'TRF_123', status: 'pending' }
+      : { recipient_code: 'RCP_123' };
+    return { ok: true, json: async () => ({ status: true, data }) };
+  });
+  const recipient = {
+    type: 'mobile_money',
+    name: 'UMaT (Tarkwa)',
+    account_number: '0241234567',
+    bank_code: 'MTN',
+    currency: 'GHS',
+  };
+  assert.equal(await paymentService.createPaystackTransferRecipient(recipient), 'RCP_123');
+  assert.equal(
+    await paymentService.updatePaystackTransferRecipient('RCP_123', { name: 'UMaT (Tarkwa)' }),
+    'RCP_123'
+  );
+  const transfer = await paymentService.initiatePaystackTransfer({
+    source: 'balance',
+    amount: 24000,
+    currency: 'GHS',
+    recipient: 'RCP_123',
+    reference: 'cpmo_unique_reference',
+    reason: 'Institution registration fee',
+  });
+
+  assert.deepEqual(transfer, { transferCode: 'TRF_123', status: 'pending' });
+  assert.equal(requests[0].url, 'https://api.paystack.co/transferrecipient');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests[0].options.body), recipient);
+  assert.equal(requests[1].url, 'https://api.paystack.co/transferrecipient/RCP_123');
+  assert.equal(requests[1].options.method, 'PUT');
+  assert.equal(requests[2].url, 'https://api.paystack.co/transfer');
+  assert.equal(requests[2].options.method, 'POST');
+  assert.equal(JSON.parse(requests[2].options.body).amount, 24000);
+});
 
 test('new registrations use current prices while pending applications keep their fee snapshot', async (t) => {
   t.mock.method(db, 'connectDB', async () => mongoose);
@@ -306,6 +413,9 @@ test('checkout initialization refreshes legacy fee snapshots from the institutio
   };
   let initBody;
   t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'findById', async () => ({
+    paystackSubaccountCode: 'ACCT_INSTITUTION',
+  }));
   t.mock.method(feeService, 'ensureSettings', async () => ({
     maleFee: 10000, femaleFee: 11000, currency: 'GHS', isEnabled: true,
   }));
@@ -347,15 +457,282 @@ test('checkout initialization refreshes legacy fee snapshots from the institutio
   });
 
   const result = await paymentService.initializePaymentForApplication(application._id, {});
-  assert.equal(initBody.amount, 26000);
+  assert.equal(initBody.amount, 26507);
   assert.equal(initBody.currency, 'GHS');
   assert.equal(initBody.email, 'ama@example.com');
-  assert.equal(result.amount, '260.00');
+  assert.equal(initBody.subaccount, 'ACCT_INSTITUTION');
+  assert.equal(initBody.bearer, 'account');
+  assert.equal(result.baseFee, '260.00');
+  assert.equal(result.processingFee, '5.07');
+  assert.equal(result.amount, '265.07');
   assert.equal(result.accessCode, 'controlled-access-code');
-  assert.equal(application.amount, 26000);
+  assert.equal(application.amount, 26507);
   assert.equal(application.feeSnapshot.school, registration.school);
   assert.equal(schoolFeeLookup.mock.calls[0].arguments[0], registration.school);
   assert.equal(global.fetch.mock.calls[0].arguments[0], 'https://api.paystack.co/transaction/initialize');
+});
+
+test('checkout initialization rejects when the institution has no payout subaccount', async (t) => {
+  const registration = {
+    ...registrationInput(),
+    toObject() {
+      return { ...this };
+    },
+  };
+  const application = {
+    _id: '0123456789abcdef01234567',
+    registrationData: registration,
+    feeSnapshot: {
+      maleFee: 23000,
+      femaleFee: 24000,
+      school: registration.school,
+      currency: 'GHS',
+      isEnabled: true,
+    },
+    amount: 24000,
+    currency: 'GHS',
+    status: 'pending',
+    activePayment: null,
+    save: async () => {},
+  };
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'findById', async () => null);
+  t.mock.method(feeService, 'ensureSettings', async () => ({ isEnabled: true }));
+  t.mock.method(RegistrationApplication, 'findById', async () => application);
+  t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
+
+  await assert.rejects(
+    paymentService.initializePaymentForApplication(application._id, {}),
+    /Payout details are not configured for this institution/
+  );
+  assert.equal(application.amount, 24468);
+});
+
+test('mobile-money checkout does not use a subaccount and snapshots the transfer recipient', async (t) => {
+  const registration = {
+    ...registrationInput(),
+    toObject() {
+      return {
+        ...registrationInput(),
+        department: 'Engineering',
+        memberType: 'non-executive',
+        status: 'active',
+      };
+    },
+  };
+  const application = {
+    _id: '0123456789abcdef01234567',
+    registrationData: registration,
+    feeSnapshot: {
+      maleFee: 23000,
+      femaleFee: 24000,
+      school: registration.school,
+      currency: 'GHS',
+      isEnabled: true,
+    },
+    amount: 24000,
+    currency: 'GHS',
+    status: 'pending',
+    activePayment: null,
+    save: async () => {},
+  };
+  let initBody;
+  let createdPayment;
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'findById', async () => ({
+    payoutMethod: 'mobile_money',
+    paystackTransferRecipientCode: 'RCP_MTN',
+  }));
+  t.mock.method(feeService, 'ensureSettings', async () => ({ isEnabled: true }));
+  t.mock.method(RegistrationApplication, 'findById', async () => application);
+  t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
+  t.mock.method(RegistrationPayment, 'create', async (input) => {
+    createdPayment = input;
+    return {
+      ...input,
+      _id: 'fedcba987654321001234567',
+      createdAt: new Date(),
+      save: async () => {},
+    };
+  });
+  t.mock.method(RegistrationApplication, 'findOneAndUpdate', async (_filter, update) => {
+    application.activePayment = update.$set.activePayment;
+    return application;
+  });
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    initBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        status: true,
+        data: {
+          authorization_url: 'https://checkout.paystack.com/momo',
+          access_code: 'momo-access-code',
+          reference: initBody.reference,
+        },
+      }),
+    };
+  });
+
+  const result = await paymentService.initializePaymentForApplication(application._id, {});
+  assert.equal(initBody.amount, 24468);
+  assert.equal(Object.hasOwn(initBody, 'subaccount'), false);
+  assert.equal(Object.hasOwn(initBody, 'bearer'), false);
+  assert.equal(createdPayment.payoutRecipientCode, 'RCP_MTN');
+  assert.equal(createdPayment.payoutStatus, 'ready');
+  assert.equal(result.baseFee, '240.00');
+  assert.equal(result.processingFee, '4.68');
+  assert.equal(result.amount, '244.68');
+});
+
+test('mobile-money payouts transfer only the base fee and do not start twice', async (t) => {
+  const payment = {
+    _id: 'payment-momo',
+    status: 'success',
+    gender: 'male',
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000 },
+    payoutRecipientCode: 'RCP_MTN',
+    payoutStatus: 'ready',
+    payoutAttempts: 0,
+  };
+  let requestBody;
+  t.mock.method(RegistrationPayment, 'findById', async () => payment);
+  t.mock.method(RegistrationPayment, 'findOneAndUpdate', async (filter, update) => {
+    if (payment.payoutStatus !== filter.payoutStatus) return null;
+    Object.assign(payment, update.$set);
+    payment.payoutAttempts += update.$inc.payoutAttempts;
+    return payment;
+  });
+  t.mock.method(RegistrationPayment, 'updateOne', async (filter, update) => {
+    if (payment.payoutReference !== filter.payoutReference ||
+        payment.payoutStatus !== filter.payoutStatus) return { modifiedCount: 0 };
+    Object.assign(payment, update.$set);
+    for (const key of Object.keys(update.$unset || {})) delete payment[key];
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        status: true,
+        data: { transfer_code: 'TRF_MTN', status: 'pending' },
+      }),
+    };
+  });
+
+  assert.equal(await paymentService.processInstitutionPayout(payment._id), 'pending');
+  assert.equal(requestBody.amount, 23000);
+  assert.equal(requestBody.recipient, 'RCP_MTN');
+  assert.equal(requestBody.source, 'balance');
+  assert.equal(payment.payoutStatus, 'pending');
+  assert.equal(payment.payoutAttempts, 1);
+  assert.equal(await paymentService.processInstitutionPayout(payment._id), 'pending');
+  assert.equal(global.fetch.mock.callCount(), 1);
+});
+
+test('mobile-money payout failures are stored for admin retry with the Paystack reason', async (t) => {
+  const payment = {
+    _id: 'payment-momo-failed',
+    status: 'success',
+    gender: 'female',
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000 },
+    payoutRecipientCode: 'RCP_MTN',
+    payoutStatus: 'ready',
+    payoutAttempts: 0,
+  };
+  t.mock.method(RegistrationPayment, 'findById', async () => payment);
+  t.mock.method(RegistrationPayment, 'findOneAndUpdate', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    payment.payoutAttempts += update.$inc.payoutAttempts;
+    return payment;
+  });
+  t.mock.method(RegistrationPayment, 'updateOne', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(global, 'fetch', async () => ({
+    ok: false,
+    json: async () => ({ status: false, message: 'Insufficient balance for transfer.' }),
+  }));
+
+  assert.equal(await paymentService.processInstitutionPayout(payment._id), 'failed');
+  assert.equal(payment.payoutStatus, 'failed');
+  assert.match(payment.payoutError, /Insufficient balance/);
+  assert.equal(payment.payoutAttempts, 1);
+});
+
+test('a super-admin payout retry starts a new idempotent transfer attempt', async (t) => {
+  const payment = {
+    _id: 'payment-momo-retry',
+    reference: 'cp_momo_retry',
+    status: 'success',
+    gender: 'male',
+    feeSnapshot: { maleFee: 23000, femaleFee: 24000 },
+    payoutRecipientCode: 'RCP_MTN',
+    payoutStatus: 'failed',
+    payoutAttempts: 1,
+  };
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(RegistrationPayment, 'findOne', async () => payment);
+  t.mock.method(RegistrationPayment, 'findById', async () => payment);
+  t.mock.method(RegistrationPayment, 'findOneAndUpdate', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    if (update.$inc) payment.payoutAttempts += update.$inc.payoutAttempts;
+    return payment;
+  });
+  t.mock.method(RegistrationPayment, 'updateOne', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(global, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({
+      status: true,
+      data: { transfer_code: 'TRF_RETRY', status: 'pending' },
+    }),
+  }));
+
+  const result = await paymentService.retryInstitutionPayout(payment.reference);
+  assert.deepEqual(result, { reference: payment.reference, payoutStatus: 'pending' });
+  assert.equal(payment.payoutAttempts, 2);
+  assert.match(payment.payoutReference, /^cpmo_[a-f0-9]{32}$/);
+});
+
+test('signed Paystack transfer webhooks update the saved institution payout state', async (t) => {
+  const payment = {
+    _id: 'payment-momo-webhook',
+    reference: 'cp_momo_webhook',
+    payoutReference: 'cpmo_transfer_reference',
+    payoutStatus: 'pending',
+  };
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(RegistrationPayment, 'findOne', async () => payment);
+  t.mock.method(RegistrationPayment, 'findOneAndUpdate', async (_filter, update) => {
+    Object.assign(payment, update.$set);
+    for (const key of Object.keys(update.$unset || {})) delete payment[key];
+    return payment;
+  });
+  const event = {
+    event: 'transfer.success',
+    data: { reference: payment.payoutReference, transfer_code: 'TRF_MTN' },
+  };
+  const rawBody = Buffer.from(JSON.stringify(event));
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = crypto.createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET)
+    .update(Buffer.concat([Buffer.from(`${timestamp}.`), rawBody]))
+    .digest('hex');
+  const result = await paymentService.processWebhook(
+    rawBody,
+    `t=${timestamp},v1=whk_test:${signature}`
+  );
+  assert.deepEqual(result, {
+    received: true,
+    status: 'success',
+    reference: payment.reference,
+  });
+  assert.equal(payment.payoutStatus, 'success');
+  assert.equal(payment.payoutTransferCode, 'TRF_MTN');
 });
 
 test('verified Paystack success activates exactly one matching member across repeated verification', async (t) => {
@@ -368,6 +745,8 @@ test('verified Paystack success activates exactly one matching member across rep
   const completedAt = Date.now();
   const memberData = createMember.mock.calls[0].arguments[0];
   assert.equal(response.status, 'success');
+  assert.equal(response.baseFee, '225.60');
+  assert.equal(response.processingFee, '4.40');
   assert.equal(response.amount, '230.00');
   assert.equal(response.reference, data.payment.reference);
   assert.equal(memberData.isVerified, false);

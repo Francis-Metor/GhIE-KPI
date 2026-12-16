@@ -279,7 +279,10 @@ form.addEventListener('submit', async (event) => {
       method: 'POST',
       body: { registrationId: registration.registrationId },
     });
-    say(`Redirecting to secure Paystack checkout for GHS ${result.payment.amount}.`, true);
+    say(
+      `Redirecting to secure Paystack checkout. Registration fee: GHS ${result.payment.baseFee} + processing fee: GHS ${result.payment.processingFee} = GHS ${result.payment.amount}.`,
+      true
+    );
     location.assign(result.payment.authorizationUrl);
   } catch (error) {
     say(error.message, false);
