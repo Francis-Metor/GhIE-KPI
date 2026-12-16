@@ -1,4 +1,5 @@
 const { HttpError } = require('../lib/http');
+const mongoose = require('mongoose');
 
 const REQUIRED = [
   ['fullName', 'Full name'],
@@ -7,7 +8,6 @@ const REQUIRED = [
   ['email', 'Email'],
   ['phone', 'Active phone number'],
   ['whatsappPhone', 'WhatsApp phone number'],
-  ['institution', 'Institution'],
   ['memberId', 'Student reference number'],
   ['yearOfAdmission', 'Year of admission'],
   ['certificationType', 'Certification type'],
@@ -27,7 +27,7 @@ function prepareRegistration(input) {
     email: cleanText(input.email).toLowerCase(),
     phone: cleanText(input.phone),
     whatsappPhone: cleanText(input.whatsappPhone),
-    institution: cleanText(input.institution),
+    school: cleanText(input.school),
     yearOfAdmission: Number(input.yearOfAdmission),
     certificationType: cleanText(input.certificationType),
     programmeOfStudy: cleanText(input.programmeOfStudy),
@@ -37,6 +37,9 @@ function prepareRegistration(input) {
     status: 'active',
   };
 
+  if (!data.school || !mongoose.isObjectIdOrHexString(data.school)) {
+    throw new HttpError(400, 'Please select a valid school');
+  }
   for (const [field, label] of REQUIRED) {
     if (data[field] === '' || data[field] === null || data[field] === undefined || Number.isNaN(data[field])) {
       throw new HttpError(400, `${label} is required.`);
@@ -49,7 +52,7 @@ function prepareRegistration(input) {
   if (!['BSC', 'Diploma', 'MPhil'].includes(data.certificationType)) {
     throw new HttpError(400, 'Certification type is not valid.');
   }
-  if (!['male', 'female', 'other', 'prefer-not-to-say'].includes(data.gender)) {
+  if (!['male', 'female'].includes(data.gender)) {
     throw new HttpError(400, 'Gender is not valid.');
   }
   if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/.test(data.profileImageUrl)) {

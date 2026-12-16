@@ -7,10 +7,16 @@ mongoose.set('autoIndex', false);
 mongoose.set('autoCreate', false);
 
 const db = require('../../lib/db/connect');
-const { Member, User } = require('../../models');
-const { signSession } = require('../../lib/auth/session');
+const { Member, Institution, User } = require('../../models');
+const { signSession, verifySession } = require('../../lib/auth/session');
 const throttle = require('../../lib/auth/throttle');
 const authService = require('../../services/auth.service');
+const adminService = require('../../services/admin.service');
+const memberAdminService = require('../../services/member-admin.service');
+const memberExportService = require('../../services/member-export.service');
+const feeSettingsService = require('../../services/fee-settings.service');
+const analyticsService = require('../../services/analytics.service');
+const adminReportService = require('../../services/admin-report.service');
 const { HttpError } = require('../../lib/http');
 const registrationFeeService = require('../../services/registration-fee.service');
 const registrationPaymentService = require('../../services/registration-payment.service');
@@ -19,6 +25,7 @@ const emailVerificationService = require('../../services/email-verification.serv
 const welcomePageService = require('../../services/welcome-page.service');
 const memberDocumentService = require('../../services/member-document.service');
 const indexImageService = require('../../services/index-image.service');
+const schoolService = require('../../services/school.service');
 const app = require('../../server');
 
 let server, base;
@@ -36,7 +43,13 @@ const call = (path, { method = 'GET', token, headers = {}, body } = {}) => fetch
 });
 
 // Pretend the database holds this user for findById(...).populate(...)
-const stubUser = (user) => test.mock.method(User, 'findById', () => ({ populate: async () => user }));
+const stubUser = (user) => test.mock.method(User, 'findById', () => {
+  const query = {
+    populate() { return query; },
+    then(resolve, reject) { return Promise.resolve(user).then(resolve, reject); },
+  };
+  return query;
+});
 const tokenFor = (role) => signSession({ _id: 'u1', role });
 
 test('member login returns the verification requirement without setting a session', async () => {
@@ -55,6 +68,39 @@ test('member login returns the verification requirement without setting a sessio
   });
   assert.equal(login.mock.callCount(), 1);
   assert.equal(response.headers.get('set-cookie'), null);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('sub-admin login redirects to the school dashboard and signs the sub-admin role', async () => {
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  test.mock.method(throttle, 'assertAllowed', async () => {});
+  test.mock.method(throttle, 'reset', async () => {});
+  test.mock.method(authService, 'loginAdmin', async () => ({
+    _id: 'sub-user',
+    role: 'admin',
+    adminRole: 'sub',
+    assignedSchool: '507f1f77bcf86cd799439011',
+    email: 'sub@example.com',
+    displayName: 'Sub-admin',
+  }));
+
+  const response = await call('/api/auth/admin/login', {
+    method: 'POST',
+    body: {
+      email: 'sub@example.com',
+      reference: 'ABC123',
+      next: '/attendance/scan.html?token=forbidden-for-sub-admin',
+    },
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.redirect, '/admin/sub-admin.html');
+  const cookie = response.headers.get('set-cookie');
+  const token = decodeURIComponent(cookie.match(/cp_session=([^;]+)/)[1]);
+  assert.equal(verifySession(token).adminRole, 'sub');
 
   test.mock.restoreAll();
   test.mock.method(db, 'connectDB', async () => mongoose);
@@ -96,6 +142,86 @@ test('email verification page is served as a public static page', async () => {
   const response = await call('/member/verify-email.html');
   assert.equal(response.status, 200);
   assert.match(await response.text(), /id="verifyEmailButton"/);
+});
+
+test('administration dashboard exposes the school manager and its CRUD wiring', async () => {
+  const page = await call('/admin/administration.html');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<h2>Manage Schools<\/h2>/);
+  assert.match(html, /id="schoolAddForm"/);
+  assert.match(html, /id="schoolRows"/);
+  assert.match(html, /id="subAdminPanel" hidden/);
+  assert.match(html, /id="subAdminAddForm"/);
+  assert.match(html, /id="subAdminSchool"/);
+  assert.match(html, /id="subAdminRows"/);
+
+  const script = await call('/js/admin-administration.js');
+  assert.equal(script.status, 200);
+  const javascript = await script.text();
+  assert.match(javascript, /\/api\/admin\/schools\?includeInactive=true/);
+  assert.match(javascript, /method: 'POST', body: \{ name:/);
+  assert.match(javascript, /method: 'PATCH'/);
+  assert.match(javascript, /\/api\/auth\/me/);
+  assert.match(javascript, /\/api\/admin\/sub-admins/);
+  assert.match(javascript, /status: 'disabled'/);
+
+  const subAdminPage = await call('/admin/sub-admin.html');
+  assert.equal(subAdminPage.status, 200);
+  const subAdminHtml = await subAdminPage.text();
+  assert.match(subAdminHtml, /GhIE Student Chapter Admin Panel/);
+  assert.match(subAdminHtml, /id="signOut" type="button" class="admin-signout"/);
+  assert.match(subAdminHtml, /id="assignedSchoolName"/);
+  assert.match(subAdminHtml, /id="memberSearchForm"/);
+  assert.match(subAdminHtml, /id="memberRows"/);
+  assert.match(subAdminHtml, /id="memberEditDialog"/);
+  assert.match(subAdminHtml, /name="name"/);
+  assert.match(subAdminHtml, /name="email"/);
+  assert.match(subAdminHtml, /name="gender"/);
+  assert.match(subAdminHtml, /name="referenceNumber"/);
+  assert.match(subAdminHtml, /name="department"/);
+  assert.match(subAdminHtml, /id="paymentSettingsForm"/);
+  assert.match(subAdminHtml, /Male Fee \(GHS\)/);
+  assert.match(subAdminHtml, /Female Fee \(GHS\)/);
+  assert.match(subAdminHtml, /id="paymentSettingsUpdatedAt"/);
+  assert.doesNotMatch(subAdminHtml, /adminShell|Manage Schools|Manage Sub-Admins/);
+  const shellScript = await call('/js/admin-shell.js');
+  const shellJavascript = await shellScript.text();
+  assert.match(shellJavascript, /GhIE Student Chapter Admin Panel/);
+  assert.match(shellJavascript, /class="admin-signout" id="signOut"/);
+  assert.doesNotMatch(shellJavascript, /ClubPoint Admin/);
+  const subAdminScript = await call('/js/sub-admin-dashboard.js');
+  const subAdminJavascript = await subAdminScript.text();
+  assert.match(subAdminJavascript, /\/api\/admin\/members\?/);
+  assert.match(subAdminJavascript, /\/api\/auth\/me/);
+  assert.match(subAdminJavascript, /\/api\/admin\/members\/\$\{encodeURIComponent\(memberId\)\}/);
+  assert.match(subAdminJavascript, /memberEditDialog\.showModal\(\)/);
+  assert.match(subAdminJavascript, /await loadMembers\(\)/);
+  assert.match(subAdminJavascript, /api\('\/api\/admin\/fee-settings'\)/);
+  assert.match(subAdminJavascript, /method: 'PUT'/);
+  assert.match(subAdminJavascript, /paymentSettingsForm\.elements\.maleFee\.value/);
+  assert.match(subAdminJavascript, /paymentSettingsForm\.elements\.femaleFee\.value/);
+});
+
+test('super-admin member editor retains full fields with one institution selector', async () => {
+  const page = await call('/admin/members.html');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /name="memberId"/);
+  assert.match(html, /name="fullName"/);
+  assert.match(html, /name="phone"/);
+  assert.match(html, /name="profileImageUrl"/);
+  assert.match(html, /name="institution"/);
+  assert.doesNotMatch(html, /<label>School/);
+
+  const script = await call('/js/admin-members.js');
+  assert.equal(script.status, 200);
+  const javascript = await script.text();
+  assert.match(javascript, /institutionLabel\.textContent = 'Institution'/);
+  assert.match(javascript, /institutionSelect\.name = 'school'/);
+  assert.match(javascript, /institutionHeader\.textContent = 'Institution'/);
+  assert.match(javascript, /\/api\/admin\/schools\?includeInactive=true/);
+  assert.match(javascript, /method: 'PATCH', body/);
 });
 
 test('email verification rejects expired or unmatched tokens and malformed input', async () => {
@@ -274,6 +400,413 @@ test('admin dashboard no longer offers the Vercel Blob image uploader', async ()
     body: {},
   });
   assert.equal(removedEndpoint.status, 404);
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('school CRUD routes require admins and support list, create, edit, and soft delete', async () => {
+  assert.equal((await call('/api/admin/schools')).status, 401);
+
+  stubUser({ _id: 'member-1', role: 'member', status: 'active', member: { _id: 'm1', status: 'active' } });
+  assert.equal((await call('/api/admin/schools', { token: tokenFor('member') })).status, 403);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({ _id: 'u1', role: 'admin', status: 'active' });
+  const schoolId = '507f1f77bcf86cd799439011';
+  const list = test.mock.method(schoolService, 'listSchools', async () => [
+    { _id: schoolId, name: 'UMaT', active: true },
+  ]);
+  const create = test.mock.method(schoolService, 'createSchool', async (input) => ({
+    _id: schoolId, name: input.name, active: true,
+  }));
+  const update = test.mock.method(schoolService, 'updateSchool', async (id, input) => ({
+    _id: id, ...input,
+  }));
+  const deactivate = test.mock.method(schoolService, 'deactivateSchool', async (id) => ({
+    _id: id, name: 'UMaT', active: false,
+  }));
+
+  const activeList = await call('/api/admin/schools', { token: tokenFor('admin') });
+  assert.equal(activeList.status, 200);
+  assert.equal((await activeList.json()).schools[0].name, 'UMaT');
+  const allList = await call('/api/admin/schools?includeInactive=true', { token: tokenFor('admin') });
+  assert.equal(allList.status, 200);
+  assert.equal(list.mock.calls[0].arguments[0], undefined);
+  assert.equal(list.mock.calls[1].arguments[0], 'true');
+
+  const created = await call('/api/admin/schools', {
+    method: 'POST', token: tokenFor('admin'), body: { name: 'UMaT' },
+  });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).school.active, true);
+  assert.deepEqual(create.mock.calls[0].arguments[0], { name: 'UMaT' });
+
+  const patched = await call(`/api/admin/schools/${schoolId}`, {
+    method: 'PATCH', token: tokenFor('admin'), body: { name: 'Updated UMaT', active: false },
+  });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(update.mock.calls[0].arguments, [schoolId, { name: 'Updated UMaT', active: false }]);
+
+  const deleted = await call(`/api/admin/schools/${schoolId}`, {
+    method: 'DELETE', token: tokenFor('admin'), body: {},
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).school.active, false);
+  assert.equal(deactivate.mock.calls[0].arguments[0], schoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('sub-admin endpoints are super-admin-only and expose CRUD operations', async () => {
+  const subSchoolId = '507f1f77bcf86cd799439011';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: subSchoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: subSchoolId,
+    status: 'active',
+  });
+  const subAdminRequests = [
+    call('/api/admin/sub-admins', { token: subToken }),
+    call('/api/admin/sub-admins', {
+      method: 'POST', token: subToken,
+      body: { email: 'new@example.com', reference: 'ABC123', assignedSchool: subSchoolId },
+    }),
+    call(`/api/admin/sub-admins/${subSchoolId}`, {
+      method: 'PATCH', token: subToken, body: { status: 'disabled' },
+    }),
+    call(`/api/admin/sub-admins/${subSchoolId}`, { method: 'DELETE', token: subToken, body: {} }),
+    call('/api/admin/schools', { token: subToken }),
+    call('/api/admin/admins', { token: subToken }),
+  ];
+  for (const response of await Promise.all(subAdminRequests)) {
+    assert.equal(response.status, 403);
+  }
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const superToken = signSession({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+  });
+  stubUser({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const id = '507f1f77bcf86cd799439012';
+  const list = test.mock.method(adminService, 'listSubAdmins', async () => [{
+    _id: id, email: 'sub@example.com', assignedSchool: { _id: subSchoolId, name: 'UMaT', active: true },
+  }]);
+  const create = test.mock.method(adminService, 'createSubAdmin', async (input) => ({
+    _id: id, email: input.email, displayName: input.email, status: 'active',
+    assignedSchool: input.assignedSchool,
+  }));
+  const update = test.mock.method(adminService, 'updateSubAdmin', async (subAdminId, input) => ({
+    _id: subAdminId, email: 'sub@example.com', displayName: 'sub@example.com',
+    status: input.status || 'active', assignedSchool: input.assignedSchool || subSchoolId,
+  }));
+  const remove = test.mock.method(adminService, 'deleteSubAdmin', async () => {});
+
+  const listed = await call('/api/admin/sub-admins', { token: superToken });
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).subAdmins[0].assignedSchool.name, 'UMaT');
+  assert.equal(list.mock.callCount(), 1);
+
+  const created = await call('/api/admin/sub-admins', {
+    method: 'POST', token: superToken,
+    body: { email: 'sub@example.com', password: 'secret123', assignedSchool: subSchoolId },
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual((await created.json()).subAdmin, {
+    id, email: 'sub@example.com', displayName: 'sub@example.com',
+    status: 'active', assignedSchool: subSchoolId,
+  });
+  assert.equal(create.mock.calls[0].arguments[1]._id, 'super-user');
+
+  const patched = await call(`/api/admin/sub-admins/${id}`, {
+    method: 'PATCH', token: superToken, body: { status: 'disabled' },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal((await patched.json()).subAdmin.status, 'disabled');
+  assert.equal(update.mock.calls[0].arguments[0], id);
+
+  const deleted = await call(`/api/admin/sub-admins/${id}`, {
+    method: 'DELETE', token: superToken, body: {},
+  });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { ok: true });
+  assert.equal(remove.mock.calls[0].arguments[0], id);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('member lists and exports use the authenticated school scope, not the query parameter', async () => {
+  const schoolId = '507f1f77bcf86cd799439011';
+  const otherSchoolId = '507f1f77bcf86cd799439012';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+    status: 'active',
+  });
+  const memberList = test.mock.method(memberAdminService, 'listMembers', async () => ({ members: [] }));
+  const analytics = test.mock.method(analyticsService, 'report', async () => ({
+    rows: [], categories: [], summary: {},
+  }));
+  const reportScoring = test.mock.method(adminReportService, 'scoring', async () => ({
+    rows: [], count: 0, totalPoints: 0,
+  }));
+
+  const requests = [
+    call(`/api/admin/members?school=${otherSchoolId}`, { token: subToken }),
+    call(`/api/admin/analytics/export?school=${otherSchoolId}&format=csv`, { token: subToken }),
+    call(`/api/admin/reports/export?school=${otherSchoolId}&type=scoring`, { token: subToken }),
+  ];
+  const [members, scores, report] = await Promise.all(requests);
+  assert.equal(members.status, 200);
+  assert.equal(scores.status, 200);
+  assert.equal(report.status, 200);
+  assert.equal(memberList.mock.calls[0].arguments[0].school, otherSchoolId);
+  assert.equal(memberList.mock.calls[0].arguments[1], schoolId);
+  assert.equal(analytics.mock.calls[0].arguments[1], schoolId);
+  assert.equal(reportScoring.mock.calls[0].arguments[1], schoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const superToken = signSession({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+  });
+  stubUser({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const superList = test.mock.method(memberAdminService, 'listMembers', async () => ({ members: [] }));
+  const superResponse = await call(`/api/admin/members?school=${otherSchoolId}`, { token: superToken });
+  assert.equal(superResponse.status, 200);
+  assert.equal(superList.mock.calls[0].arguments[1], otherSchoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('member PATCH scopes sub-admin edits and leaves super-admin edits unscoped', async () => {
+  const memberId = '507f1f77bcf86cd799439013';
+  const schoolId = '507f1f77bcf86cd799439011';
+  const otherSchoolId = '507f1f77bcf86cd799439012';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+    status: 'active',
+  });
+  const subUpdate = test.mock.method(memberAdminService, 'updateMember', async () => ({ id: memberId }));
+  const subResponse = await call(`/api/admin/members/${memberId}?school=${otherSchoolId}`, {
+    method: 'PATCH', token: subToken, body: { name: 'Updated name' },
+  });
+  assert.equal(subResponse.status, 200);
+  assert.equal(subUpdate.mock.calls[0].arguments[3], schoolId);
+  assert.deepEqual(subUpdate.mock.calls[0].arguments[1], { name: 'Updated name' });
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const superToken = signSession({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+  });
+  stubUser({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const superUpdate = test.mock.method(memberAdminService, 'updateMember', async () => ({ id: memberId }));
+  const superResponse = await call(`/api/admin/members/${memberId}?school=${otherSchoolId}`, {
+    method: 'PATCH', token: superToken, body: { referenceNumber: 'ST-002' },
+  });
+  assert.equal(superResponse.status, 200);
+  assert.equal(superUpdate.mock.calls[0].arguments[3], undefined);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('member profile export uses the assigned school for sub-admins and optional school for super admins', async () => {
+  const schoolId = '507f1f77bcf86cd799439011';
+  const otherSchoolId = '507f1f77bcf86cd799439012';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+    status: 'active',
+  });
+  const exportMembers = test.mock.method(memberExportService, 'exportMembers', async () => 'Name\r\nAma Mensah');
+  const query = `school=${otherSchoolId}&from=2024-01-01&to=2024-01-31&columns=fullName%2Cemail`;
+  const subResponse = await call(`/api/admin/export-members?${query}`, { token: subToken });
+  assert.equal(subResponse.status, 200);
+  assert.match(subResponse.headers.get('content-type'), /text\/csv/);
+  assert.equal(await subResponse.text(), 'Name\r\nAma Mensah');
+  assert.equal(exportMembers.mock.calls[0].arguments[0].school, otherSchoolId);
+  assert.equal(exportMembers.mock.calls[0].arguments[0].from, '2024-01-01');
+  assert.equal(exportMembers.mock.calls[0].arguments[0].to, '2024-01-31');
+  assert.equal(exportMembers.mock.calls[0].arguments[0].columns, 'fullName,email');
+  assert.equal(exportMembers.mock.calls[0].arguments[1], schoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const superToken = signSession({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+  });
+  stubUser({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const superExport = test.mock.method(memberExportService, 'exportMembers', async () => '');
+  const superResponse = await call(`/api/admin/export-members?school=${otherSchoolId}&from=2024-01-01`, {
+    token: superToken,
+  });
+  assert.equal(superResponse.status, 200);
+  assert.equal(superExport.mock.calls[0].arguments[1], otherSchoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('fee settings use assigned school for sub-admins and require a school for super admins', async () => {
+  const schoolId = '507f1f77bcf86cd799439011';
+  const otherSchoolId = '507f1f77bcf86cd799439012';
+  const subToken = signSession({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+  });
+  stubUser({
+    _id: 'sub-user', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+    status: 'active',
+  });
+  const getSettings = test.mock.method(feeSettingsService, 'getSchoolFeeSettings', async (school) => ({
+    school, maleFee: '10.00', femaleFee: '12.00',
+  }));
+  const updateSettings = test.mock.method(feeSettingsService, 'updateSchoolFeeSettings', async (school) => ({
+    school, maleFee: '10.00', femaleFee: '12.00',
+  }));
+
+  const subGet = await call(`/api/admin/fee-settings?school=${otherSchoolId}`, { token: subToken });
+  assert.equal(subGet.status, 200);
+  assert.equal((await subGet.json()).school, schoolId);
+  const subPut = await call(`/api/admin/fee-settings?school=${otherSchoolId}`, {
+    method: 'PUT', token: subToken, body: { maleFee: '10.00' },
+  });
+  assert.equal(subPut.status, 200);
+  assert.equal(getSettings.mock.calls[0].arguments[0], schoolId);
+  assert.equal(updateSettings.mock.calls[0].arguments[0], schoolId);
+  assert.deepEqual(updateSettings.mock.calls[0].arguments[1], { maleFee: '10.00' });
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  const superToken = signSession({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+  });
+  stubUser({
+    _id: 'super-user', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const superGetSettings = test.mock.method(feeSettingsService, 'getSchoolFeeSettings', async (school) => ({
+    school, maleFee: '0.00', femaleFee: '0.00',
+  }));
+  const missingSchool = await call('/api/admin/fee-settings', { token: superToken });
+  assert.equal(missingSchool.status, 400);
+  const superGet = await call(`/api/admin/fee-settings?school=${otherSchoolId}`, { token: superToken });
+  assert.equal(superGet.status, 200);
+  assert.equal(superGetSettings.mock.calls[0].arguments[0], otherSchoolId);
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+});
+
+test('public member registration lists active schools', async () => {
+  const schoolId = '507f1f77bcf86cd799439011';
+  const schools = [{ _id: '507f1f77bcf86cd799439011', name: 'UMaT (Tarkwa)', active: true }];
+  const list = test.mock.method(schoolService, 'listSchools', async () => schools);
+  const response = await call('/api/member-registration/schools');
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).schools, schools);
+  assert.equal(list.mock.calls[0].arguments.length, 0);
+
+  const feeLookup = test.mock.method(feeSettingsService, 'getPublicSchoolFeeSettings', async (school) => ({
+    school, maleFee: '230.00', femaleFee: '240.00', currency: 'GHS', isEnabled: true,
+  }));
+  const fees = await call(`/api/member-registration/fees?school=${schoolId}`);
+  assert.equal(fees.status, 200);
+  assert.deepEqual(await fees.json(), {
+    school: schoolId, maleFee: '230.00', femaleFee: '240.00', currency: 'GHS', isEnabled: true,
+  });
+  assert.equal(feeLookup.mock.calls[0].arguments[0], schoolId);
+
+  const page = await call('/member/register.html');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<label>Institution<select name="school" required>/);
+  assert.ok(html.indexOf('<label>Institution<select') < html.indexOf('<label>Region of birth'));
+  assert.doesNotMatch(html, /name="institution"/);
+  const script = await call('/js/member-registration.js');
+  const javascript = await script.text();
+  assert.match(javascript, /\/api\/member-registration\/schools/);
+  assert.match(javascript, /\/api\/member-registration\/fees\?school=/);
+});
+
+test('authenticated admin identity includes its admin role and school', async () => {
+  const schoolId = '507f1f77bcf86cd799439011';
+  const token = signSession({
+    _id: 'u1', role: 'admin', adminRole: 'sub', assignedSchool: schoolId,
+  });
+  stubUser({
+    _id: 'u1', role: 'admin', adminRole: 'sub',
+    assignedSchool: { _id: schoolId, name: 'UMaT (Tarkwa)' },
+    status: 'active', displayName: 'Sub-admin', email: 'sub@example.com',
+  });
+  const response = await call('/api/auth/me', { token });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).user, {
+    role: 'admin',
+    adminRole: 'sub',
+    assignedSchool: schoolId,
+    assignedSchoolName: 'UMaT (Tarkwa)',
+    email: 'sub@example.com',
+    name: 'Sub-admin',
+  });
+
+  test.mock.restoreAll();
+  test.mock.method(db, 'connectDB', async () => mongoose);
+  stubUser({
+    _id: 'u1', role: 'admin', adminRole: 'super', assignedSchool: null,
+    status: 'active',
+  });
+  const stale = await call('/api/auth/me', { token });
+  assert.equal(stale.status, 401);
+});
+
+test('member registration returns a clear 400 for a school that is not active', async () => {
+  test.mock.method(Institution, 'exists', async () => null);
+  const response = await call('/api/members/register/pending', {
+    method: 'POST',
+    body: {
+      memberId: 'ST-002',
+      fullName: 'Ama Mensah',
+      gender: 'female',
+      regionOfBirth: 'Ashanti',
+      email: 'ama@example.com',
+      phone: '0240000000',
+      whatsappPhone: '0240000000',
+      school: '507f1f77bcf86cd799439011',
+      yearOfAdmission: 2022,
+      certificationType: 'BSC',
+      programmeOfStudy: 'Engineering',
+      profileImageUrl: 'data:image/jpeg;base64,abc=',
+    },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'Please select a valid school' });
+
   test.mock.restoreAll();
   test.mock.method(db, 'connectDB', async () => mongoose);
 });

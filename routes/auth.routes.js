@@ -7,7 +7,16 @@ const authService = require('../services/auth.service');
 const throttle = require('../lib/auth/throttle');
 const { signSession, setSessionCookie, clearSessionCookie } = require('../lib/auth/session');
 
-const publicUser = (u) => ({ role: u.role, email: u.email, name: u.displayName });
+const publicUser = (u) => ({
+  role: u.role,
+  ...(u.role === 'admin' && {
+    adminRole: u.adminRole || 'super',
+    assignedSchool: u.assignedSchool ? String(u.assignedSchool._id || u.assignedSchool) : null,
+    assignedSchoolName: u.assignedSchool?.name || null,
+  }),
+  email: u.email,
+  name: u.displayName,
+});
 
 function safeNext(value, fallback) {
   const next = String(value || '');
@@ -32,8 +41,12 @@ async function login(scope, loginFn, redirect, req, res) {
     throw err;
   }
   await throttle.reset(keys);
-  setSessionCookie(res, signSession(user));
-  res.json({ ok: true, redirect: safeNext(req.body?.next, redirect), user: publicUser(user) });
+  const token = signSession(user);
+  setSessionCookie(res, token);
+  const isSubAdmin = scope === 'admin' && (user.adminRole || 'super') === 'sub';
+  const defaultRedirect = isSubAdmin ? '/admin/sub-admin.html' : redirect;
+  const target = isSubAdmin ? defaultRedirect : safeNext(req.body?.next, defaultRedirect);
+  res.json({ ok: true, redirect: target, user: publicUser(user) });
 }
 
 router.post('/member/login', asyncHandler((req, res) => login('member', authService.loginMember, '/member/index.html', req, res)));

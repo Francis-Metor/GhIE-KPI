@@ -2,6 +2,164 @@ const adminMsg = document.getElementById('msg');
 const adminSay = (text, ok) => { adminMsg.className = `msg ${ok ? 'ok' : 'err'}`; adminMsg.textContent = text; };
 const feeMsg = document.getElementById('feeMsg');
 const feeSay = (text, ok) => { feeMsg.className = `msg ${ok ? 'ok' : 'err'}`; feeMsg.textContent = text; };
+const schoolMsg = document.getElementById('schoolMsg');
+const schoolSay = (text, ok) => { schoolMsg.className = `msg ${ok ? 'ok' : 'err'}`; schoolMsg.textContent = text; };
+const subAdminPanel = document.getElementById('subAdminPanel');
+const subAdminMsg = document.getElementById('subAdminMsg');
+const subAdminSay = (text, ok) => {
+  subAdminMsg.className = `msg ${ok ? 'ok' : 'err'}`;
+  subAdminMsg.textContent = text;
+};
+let activeSubAdminSchools = [];
+
+async function loadSchools() {
+  const { schools } = await api('/api/admin/schools?includeInactive=true');
+  document.getElementById('schoolRows').innerHTML = schools.map((school) => {
+    const active = Boolean(school.active);
+    const status = active ? 'active' : 'inactive';
+    const action = active ? 'Deactivate' : 'Activate';
+    return `<tr>
+      <td><form class="school-rename-form" data-id="${esc(school._id)}">
+        <input name="name" value="${esc(school.name)}" required aria-label="Rename ${esc(school.name)}" />
+        <button type="submit" class="quiet">Save</button>
+      </form></td>
+      <td><span class="pill ${active ? '' : 'off'}">${status}</span></td>
+      <td><button type="button" class="quiet" data-school-toggle="1" data-id="${esc(school._id)}" data-active="${active}">${action}</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="3" class="muted">No schools have been added.</td></tr>';
+  if (!subAdminPanel.hidden) {
+    await loadActiveSubAdminSchools();
+    await loadSubAdmins();
+  }
+}
+
+function schoolOptions(selectedSchool = '') {
+  const prompt = activeSubAdminSchools.length ? 'Choose an active school' : 'No active schools available';
+  return `<option value="">${prompt}</option>${activeSubAdminSchools.map((school) =>
+    `<option value="${esc(school._id)}"${String(school._id) === String(selectedSchool) ? ' selected' : ''}>${esc(school.name)}</option>`
+  ).join('')}`;
+}
+
+async function loadActiveSubAdminSchools() {
+  const { schools } = await api('/api/admin/schools');
+  activeSubAdminSchools = schools;
+  document.getElementById('subAdminSchool').innerHTML = schoolOptions();
+  document.getElementById('subAdminCreateButton').disabled = schools.length === 0;
+}
+
+async function loadSubAdmins() {
+  const { subAdmins } = await api('/api/admin/sub-admins');
+  document.getElementById('subAdminRows').innerHTML = subAdmins.map((subAdmin) => {
+    const active = subAdmin.status === 'active';
+    const school = subAdmin.assignedSchool;
+    return `<tr>
+      <td>${esc(subAdmin.email)}</td>
+      <td>${esc(school?.name || 'Unknown school')}</td>
+      <td><span class="pill ${active ? '' : 'off'}">${esc(subAdmin.status)}</span></td>
+      <td><form class="sub-admin-reassign-form" data-id="${esc(subAdmin._id)}">
+        <select name="assignedSchool" required aria-label="Reassign ${esc(subAdmin.email)}">${schoolOptions(school?._id)}</select>
+        <button type="submit" class="quiet">Reassign</button>
+      </form></td>
+      <td><button type="button" class="quiet" data-sub-admin-deactivate="${esc(subAdmin._id)}"${active ? '' : ' disabled'}>Deactivate</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5" class="muted">No sub-admins have been created.</td></tr>';
+}
+
+document.getElementById('schoolAddForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    await api('/api/admin/schools', { method: 'POST', body: { name: new FormData(form).get('name') } });
+    form.reset();
+    schoolSay('School added.', true);
+    await loadSchools();
+  } catch (error) {
+    schoolSay(error.message, false);
+  }
+});
+
+document.getElementById('schoolRows').addEventListener('submit', async (event) => {
+  if (!event.target.matches('.school-rename-form')) return;
+  event.preventDefault();
+  const form = event.target;
+  try {
+    await api(`/api/admin/schools/${encodeURIComponent(form.dataset.id)}`, {
+      method: 'PATCH',
+      body: { name: new FormData(form).get('name') },
+    });
+    schoolSay('School name updated.', true);
+    await loadSchools();
+  } catch (error) {
+    schoolSay(error.message, false);
+  }
+});
+
+document.getElementById('schoolRows').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-school-toggle]');
+  if (!button) return;
+  try {
+    await api(`/api/admin/schools/${encodeURIComponent(button.dataset.id)}`, {
+      method: 'PATCH',
+      body: { active: button.dataset.active !== 'true' },
+    });
+    schoolSay(`School ${button.dataset.active === 'true' ? 'deactivated' : 'activated'}.`, true);
+    await loadSchools();
+  } catch (error) {
+    schoolSay(error.message, false);
+  }
+});
+
+document.getElementById('subAdminAddForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form));
+  try {
+    await api('/api/admin/sub-admins', {
+      method: 'POST',
+      body: {
+        email: values.email,
+        reference: values.reference,
+        assignedSchool: values.assignedSchool,
+      },
+    });
+    form.reset();
+    subAdminSay('Sub-admin created.', true);
+    await loadSubAdmins();
+  } catch (error) {
+    subAdminSay(error.message, false);
+  }
+});
+
+document.getElementById('subAdminRows').addEventListener('submit', async (event) => {
+  if (!event.target.matches('.sub-admin-reassign-form')) return;
+  event.preventDefault();
+  const form = event.target;
+  try {
+    await api(`/api/admin/sub-admins/${encodeURIComponent(form.dataset.id)}`, {
+      method: 'PATCH',
+      body: { assignedSchool: new FormData(form).get('assignedSchool') },
+    });
+    subAdminSay('Sub-admin school assignment updated.', true);
+    await loadSubAdmins();
+  } catch (error) {
+    subAdminSay(error.message, false);
+  }
+});
+
+document.getElementById('subAdminRows').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-sub-admin-deactivate]');
+  if (!button) return;
+  try {
+    await api(`/api/admin/sub-admins/${encodeURIComponent(button.dataset.subAdminDeactivate)}`, {
+      method: 'PATCH',
+      body: { status: 'disabled' },
+    });
+    subAdminSay('Sub-admin deactivated.', true);
+    await loadSubAdmins();
+  } catch (error) {
+    subAdminSay(error.message, false);
+  }
+});
 
 async function loadRegistrationFees() {
   const settings = await api('/api/admin/registration-fees');
@@ -113,3 +271,15 @@ loadRegistrationFees().catch((err) => feeSay(err.message, false));
 loadRegistrationPayments().catch((err) => {
   document.getElementById('paymentListMsg').textContent = err.message;
 });
+loadSchools().catch((err) => schoolSay(err.message, false));
+(async () => {
+  try {
+    const { user } = await api('/api/auth/me');
+    if (user?.role !== 'admin' || (user.adminRole || 'super') !== 'super') return;
+    subAdminPanel.hidden = false;
+    await loadActiveSubAdminSchools();
+    await loadSubAdmins();
+  } catch (error) {
+    if (!subAdminPanel.hidden) subAdminSay(error.message, false);
+  }
+})();

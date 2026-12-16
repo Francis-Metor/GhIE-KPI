@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>School Members | ClubPoint</title>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/base.css" />
+</head>
+<body>
+  <header class="top">
+  <a class="brand" href="/admin/sub-admin.html">GhIE Student Chapter Admin Panel</a>
+  <button id="signOut" type="button" class="admin-signout">Sign out</button>
+  </header>
+  <main class="page">
+    <div class="page-heading">
+      <p class="eyebrow">School members</p>
+      <h1 id="assignedSchoolName">Loading assigned school…</h1>
+    </div>
+    <section class="card" aria-labelledby="paymentSettingsTitle">
+      <h2 id="paymentSettingsTitle">Payment Settings</h2>
+      <p class="muted">Set the registration fees for your assigned institution. All amounts are in GHS.</p>
+      <form id="paymentSettingsForm" class="form-grid">
+        <label>Male Fee (GHS)<input name="maleFee" type="number" min="0" step="0.01" required /></label>
+        <label>Female Fee (GHS)<input name="femaleFee" type="number" min="0" step="0.01" required /></label>
+        <button type="submit">Save</button>
+      </form>
+      <p id="paymentSettingsUpdatedAt" class="muted small">Last updated: Loading…</p>
+      <p id="paymentSettingsMsg" class="msg" role="status" aria-live="polite"></p>
+    </section>
+    <section class="card" aria-labelledby="memberExportTitle">
+      <h2 id="memberExportTitle">Export Members</h2>
+      <p class="muted">Export member profiles for your assigned school.</p>
+      <form id="memberExportForm">
+        <div class="export-dates">
+          <label>From<input name="from" type="date" /></label>
+          <label>To<input name="to" type="date" /></label>
+        </div>
+        <fieldset class="export-columns">
+          <legend>Columns</legend>
+          <label><input type="checkbox" name="columns" value="memberId" checked /> Reference number</label>
+          <label><input type="checkbox" name="columns" value="fullName" checked /> Name</label>
+          <label><input type="checkbox" name="columns" value="email" checked /> Email</label>
+          <label><input type="checkbox" name="columns" value="phone" checked /> Phone</label>
+          <label><input type="checkbox" name="columns" value="whatsappPhone" checked /> WhatsApp phone</label>
+          <label><input type="checkbox" name="columns" value="school" checked /> School</label>
+          <label><input type="checkbox" name="columns" value="department" checked /> Department</label>
+          <label><input type="checkbox" name="columns" value="gender" checked /> Gender</label>
+          <label><input type="checkbox" name="columns" value="regionOfBirth" checked /> Region of birth</label>
+          <label><input type="checkbox" name="columns" value="institution" checked /> Institution</label>
+          <label><input type="checkbox" name="columns" value="yearOfAdmission" checked /> Year of admission</label>
+          <label><input type="checkbox" name="columns" value="certificationType" checked /> Certification type</label>
+          <label><input type="checkbox" name="columns" value="programmeOfStudy" checked /> Programme of study</label>
+          <label><input type="checkbox" name="columns" value="memberType" checked /> Member type</label>
+          <label><input type="checkbox" name="columns" value="status" checked /> Status</label>
+          <label><input type="checkbox" name="columns" value="createdAt" checked /> Registration date</label>
+          <label><input type="checkbox" name="columns" value="updatedAt" checked /> Last updated</label>
+          <label><input type="checkbox" name="columns" value="profileImageUrl" checked /> Photo</label>
+        </fieldset>
+        <button type="submit">Download CSV</button>
+        <p id="memberExportMsg" class="msg" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="card">
+      <form id="memberSearchForm" class="form-grid">
+        <label>Search by name or email<input name="search" type="search" maxlength="100" /></label>
+        <button type="submit">Search</button>
+      </form>
+      <p id="memberListMsg" class="msg" role="status" aria-live="polite"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Photo</th><th>Name</th><th>Email</th><th>Reference number</th><th>Points</th><th>Registration date</th><th></th></tr>
+          </thead>
+          <tbody id="memberRows"></tbody>
+        </table>
+      </div>
+      <div class="form-grid pagination">
+        <button id="previousPage" type="button" class="quiet">Previous</button>
+        <p id="pageSummary" class="small muted" aria-live="polite"></p>
+        <button id="nextPage" type="button" class="quiet">Next</button>
+      </div>
+    </section>
+  </main>
+  <dialog id="memberEditDialog" aria-labelledby="memberEditTitle">
+    <form id="memberEditForm" class="form-grid">
+      <h2 id="memberEditTitle">Edit member</h2>
+      <input type="hidden" name="id" />
+      <label>Name<input name="name" required /></label>
+      <label>Email<input name="email" type="email" /></label>
+      <label>Gender<select name="gender" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option></select></label>
+      <label>Reference number<input name="referenceNumber" required /></label>
+      <label>Department<input name="department" /></label>
+      <div class="dialog-actions">
+        <button type="submit">Save changes</button>
+        <button id="cancelMemberEdit" type="button" class="quiet">Cancel</button>
+      </div>
+      <p id="memberEditMsg" class="msg" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
+  <style>
+    .member-thumb { width: 2.75rem; height: 2.75rem; object-fit: cover; border-radius: 50%; }
+    .member-photo-placeholder { display: inline-grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 50%; background: var(--surface-muted, #eee); }
+    .pagination { align-items: center; }
+    .pagination p { text-align: center; }
+    .export-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    .export-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .25rem .75rem; }
+    .export-columns label { display: flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; }
+    .export-columns input { width: auto; margin: 0; }
+    #memberEditDialog { width: min(36rem, calc(100% - 2rem)); border: 0; border-radius: .75rem; padding: 1.5rem; }
+    #memberEditDialog::backdrop { background: rgb(0 0 0 / 45%); }
+    .dialog-actions { display: flex; gap: .75rem; }
+    #memberEditMsg:empty { display: none; }
+    @media (max-width: 600px) { .export-dates { grid-template-columns: 1fr; } }
+  </style>
+  <script src="/js/api.js"></script>
+  <script src="/js/sub-admin-dashboard.js"></script>
+</body>
+</html>

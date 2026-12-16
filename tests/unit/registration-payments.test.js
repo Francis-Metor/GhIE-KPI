@@ -13,15 +13,19 @@ const db = require('../../lib/db/connect');
 const transactionUtil = require('../../lib/db/withTransaction');
 const emailService = require('../../lib/email');
 const emailVerificationService = require('../../services/email-verification.service');
-const { AuditLog, Member, RegistrationApplication, RegistrationPayment } = require('../../models');
+const {
+  AuditLog, Member, Institution, RegistrationApplication, RegistrationPayment,
+} = require('../../models');
 const paymentService = require('../../services/registration-payment.service');
 const feeService = require('../../services/registration-fee.service');
+const schoolFeeService = require('../../services/fee-settings.service');
 
 function fixture() {
   const member = {
     _id: 'member-1',
     memberId: 'ST-001',
     fullName: 'Ama Mensah',
+    school: '507f1f77bcf86cd799439011',
     email: 'ama@example.com',
     gender: 'male',
     status: 'active',
@@ -29,6 +33,7 @@ function fixture() {
   const registrationData = {
     memberId: member.memberId,
     fullName: member.fullName,
+    school: member.school,
     email: member.email,
     gender: member.gender,
     status: 'active',
@@ -36,6 +41,7 @@ function fixture() {
       return {
         memberId: this.memberId,
         fullName: this.fullName,
+        school: this.school,
         email: this.email,
         gender: this.gender,
         status: this.status,
@@ -155,7 +161,7 @@ function registrationInput(overrides = {}) {
     email: 'ama@example.com',
     phone: '0240000000',
     whatsappPhone: '0240000000',
-    institution: 'UMaT',
+    school: '507f1f77bcf86cd799439011',
     yearOfAdmission: '2022',
     certificationType: 'BSC',
     programmeOfStudy: 'Engineering',
@@ -166,9 +172,23 @@ function registrationInput(overrides = {}) {
 
 test('new registrations use current prices while pending applications keep their fee snapshot', async (t) => {
   t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'exists', async () => ({ _id: '507f1f77bcf86cd799439011' }));
   t.mock.method(feeService, 'ensureSettings', async () => ({
-    maleFee: 26000, femaleFee: 27000, currency: 'GHS', isEnabled: true,
+    isEnabled: true,
   }));
+  const schoolFees = t.mock.method(
+    schoolFeeService,
+    'getConfiguredSchoolFeeSettings',
+    async (school) => {
+      assert.equal(school, '507f1f77bcf86cd799439011');
+      return {
+        school,
+        maleFee: 26000,
+        femaleFee: 27000,
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      };
+    }
+  );
   t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
 
   const memberIdNormalized = Member.withNormalized({ memberId: 'ST-001' }).memberIdNormalized;
@@ -182,9 +202,19 @@ test('new registrations use current prices while pending applications keep their
   const fresh = await paymentService.createPendingRegistration(registrationInput());
   assert.equal(fresh.amount, '270.00');
   assert.equal(created.amount, 27000);
+  assert.equal(created.feeSnapshot.school, '507f1f77bcf86cd799439011');
   assert.equal(created.status, 'pending');
+  assert.equal(created.registrationData.school, '507f1f77bcf86cd799439011');
+  const male = await paymentService.createPendingRegistration(registrationInput({
+    memberId: 'ST-002', email: 'kojo@example.com', gender: 'male',
+  }));
+  assert.equal(male.amount, '260.00');
+  assert.equal(created.amount, 26000);
 
-  const snapshot = { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true };
+  const snapshot = {
+    maleFee: 23000, femaleFee: 24000, school: '507f1f77bcf86cd799439011',
+    currency: 'GHS', isEnabled: true,
+  };
   const storedData = {
     ...registrationInput({ fullName: 'Ama Old', gender: 'male' }),
     department: 'Engineering',
@@ -207,9 +237,38 @@ test('new registrations use current prices while pending applications keep their
   assert.equal(pending.amount, '240.00');
   assert.deepEqual(existing.feeSnapshot, snapshot);
   assert.equal(existing.amount, 24000);
+  assert.equal(schoolFees.mock.callCount(), 3);
 });
 
-test('checkout initialization sends the saved pesewa amount and applicant email to Paystack', async (t) => {
+test('pending registration rejects when its institution has no fee settings', async (t) => {
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'exists', async () => ({ _id: '507f1f77bcf86cd799439011' }));
+  t.mock.method(feeService, 'ensureSettings', async () => ({ isEnabled: true }));
+  t.mock.method(schoolFeeService, 'getConfiguredSchoolFeeSettings', async () => {
+    throw new Error(schoolFeeService.UNCONFIGURED_FEE_MESSAGE);
+  });
+
+  await assert.rejects(
+    paymentService.createPendingRegistration(registrationInput()),
+    new RegExp(schoolFeeService.UNCONFIGURED_FEE_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  );
+});
+
+test('pending registration rejects a missing, inactive, or unknown school', async (t) => {
+  t.mock.method(db, 'connectDB', async () => mongoose);
+  t.mock.method(Institution, 'exists', async () => null);
+  const ensureSettings = t.mock.method(feeService, 'ensureSettings', async () => {
+    throw new Error('Fee lookup should not run for an invalid school.');
+  });
+
+  await assert.rejects(
+    paymentService.createPendingRegistration(registrationInput()),
+    /Please select a valid school/,
+  );
+  assert.equal(ensureSettings.mock.callCount(), 0);
+});
+
+test('checkout initialization refreshes legacy fee snapshots from the institution settings', async (t) => {
   const registration = {
     ...registrationInput(),
     department: 'Engineering',
@@ -224,7 +283,7 @@ test('checkout initialization sends the saved pesewa amount and applicant email 
         email: this.email,
         phone: this.phone,
         whatsappPhone: this.whatsappPhone,
-        institution: this.institution,
+        school: this.school,
         yearOfAdmission: Number(this.yearOfAdmission),
         certificationType: this.certificationType,
         programmeOfStudy: this.programmeOfStudy,
@@ -243,12 +302,23 @@ test('checkout initialization sends the saved pesewa amount and applicant email 
     currency: 'GHS',
     status: 'pending',
     activePayment: null,
+    save: async () => {},
   };
   let initBody;
   t.mock.method(db, 'connectDB', async () => mongoose);
   t.mock.method(feeService, 'ensureSettings', async () => ({
-    maleFee: 25000, femaleFee: 26000, currency: 'GHS', isEnabled: true,
+    maleFee: 10000, femaleFee: 11000, currency: 'GHS', isEnabled: true,
   }));
+  const schoolFeeLookup = t.mock.method(
+    schoolFeeService,
+    'getConfiguredSchoolFeeSettings',
+    async (school) => ({
+      school,
+      maleFee: 25000,
+      femaleFee: 26000,
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    })
+  );
   t.mock.method(RegistrationApplication, 'findById', async () => application);
   t.mock.method(Member, 'findOne', () => ({ select() { return this; }, lean: async () => null }));
   t.mock.method(RegistrationPayment, 'create', async (input) => ({
@@ -277,12 +347,14 @@ test('checkout initialization sends the saved pesewa amount and applicant email 
   });
 
   const result = await paymentService.initializePaymentForApplication(application._id, {});
-  assert.equal(initBody.amount, 24000);
+  assert.equal(initBody.amount, 26000);
   assert.equal(initBody.currency, 'GHS');
   assert.equal(initBody.email, 'ama@example.com');
-  assert.equal(result.amount, '240.00');
+  assert.equal(result.amount, '260.00');
   assert.equal(result.accessCode, 'controlled-access-code');
-  assert.equal(application.amount, 24000);
+  assert.equal(application.amount, 26000);
+  assert.equal(application.feeSnapshot.school, registration.school);
+  assert.equal(schoolFeeLookup.mock.calls[0].arguments[0], registration.school);
   assert.equal(global.fetch.mock.calls[0].arguments[0], 'https://api.paystack.co/transaction/initialize');
 });
 
@@ -299,6 +371,7 @@ test('verified Paystack success activates exactly one matching member across rep
   assert.equal(response.amount, '230.00');
   assert.equal(response.reference, data.payment.reference);
   assert.equal(memberData.isVerified, false);
+  assert.equal(String(memberData.school), data.member.school);
   assert.equal(
     memberData.verificationToken,
     crypto.createHash('sha256').update(Buffer.alloc(32, 0xab).toString('hex')).digest('hex')

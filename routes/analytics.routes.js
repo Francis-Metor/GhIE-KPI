@@ -1,12 +1,13 @@
 const router = require('express').Router();
 const { asyncHandler } = require('../lib/http');
-const { requireRole } = require('../middleware/auth');
+const { requireRole, requireSubAdminScope } = require('../middleware/auth');
 const analyticsService = require('../services/analytics.service');
 
 router.use(requireRole('admin'));
-router.get('/', asyncHandler(async (req, res) => res.json(await analyticsService.report(req.query))));
+router.use(requireSubAdminScope);
+router.get('/', asyncHandler(async (req, res) => res.json(await analyticsService.report(req.query, req.scopedSchool))));
 router.get('/export', asyncHandler(async (req, res) => {
-  const data = await analyticsService.report(req.query);
+  const data = await analyticsService.report(req.query, req.scopedSchool);
   const format = String(req.query.format || 'csv').toLowerCase();
   if (format === 'xlsx') {
     res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

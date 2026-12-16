@@ -29,20 +29,21 @@
         <input id="photoCheckPassed" name="photoCheckPassed" type="hidden" value="false" />
         <div class="registration-grid">
           <label>Full name<input name="fullName" autocomplete="name" required /></label>
+          <label>Institution<select name="school" required><option value="">Loading institutions...</option></select></label>
           <label>Gender<select name="gender" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option></select></label>
           <label>Region of birth<select name="regionOfBirth" required><option value="">Select region</option><option value="Ahafo">Ahafo</option><option value="Ashanti">Ashanti</option><option value="Bono">Bono</option><option value="Bono East">Bono East</option><option value="Central">Central</option><option value="Eastern">Eastern</option><option value="Greater Accra">Greater Accra</option><option value="North East">North East</option><option value="Northern">Northern</option><option value="Oti">Oti</option><option value="Savannah">Savannah</option><option value="Upper East">Upper East</option><option value="Upper West">Upper West</option><option value="Volta">Volta</option><option value="Western">Western</option><option value="Western North">Western North</option></select></label>
           <label>Email<input name="email" type="email" autocomplete="email" required /></label>
           <label>Active phone number<input name="phone" type="tel" autocomplete="tel" required /></label>
           <label>WhatsApp phone number<input name="whatsappPhone" type="tel" required /></label>
-          <label>Institution<input name="institution" required /></label>
           <label>Student reference number<input name="memberId" required /></label>
           <label>Year of admission<input name="yearOfAdmission" type="number" min="1950" max="2100" required /></label>
           <label>Certification type<select name="certificationType" required><option value="">Select certification</option><option value="BSC">BSC</option><option value="Diploma">Diploma</option><option value="MPhil">MPhil</option></select></label>
           <label>Programme of study<input name="programmeOfStudy" required /></label>
           <label>Profile photo (straight, front-facing passport photo)<input name="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
         </div>
+        <p id="schoolStatus" class="muted small" role="status" aria-live="polite"></p>
         <p id="photoCheckStatus" class="muted small" role="status" aria-live="polite" aria-busy="true">Preparing photo check...</p>
-        <p id="registrationFee" class="muted" role="status">Loading current registration fee...</p>
+        <p id="registrationFee" class="muted" role="status">Select an institution to see the registration fee.</p>
         <div id="photoPreviewWrap" class="photo-preview-wrap" hidden>
           <img id="photoPreview" class="photo-preview" alt="Profile photo preview" />
           <span id="photoCheckBadge" class="photo-check-badge" aria-hidden="true" hidden>✓</span>

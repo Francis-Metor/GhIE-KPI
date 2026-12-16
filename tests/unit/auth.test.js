@@ -46,10 +46,15 @@ test('member login rejects unverified members before creating a user or session'
 });
 
 test('session tokens round-trip and reject tampering, other secrets and other algorithms', () => {
-  const token = signSession({ _id: 'abc123', role: 'admin' });
+  const token = signSession({ _id: 'abc123', role: 'admin', adminRole: 'sub', assignedSchool: '507f1f77bcf86cd799439011' });
   const payload = verifySession(token);
   assert.equal(payload.sub, 'abc123');
   assert.equal(payload.role, 'admin');
+  assert.equal(payload.adminRole, 'sub');
+  assert.equal(payload.assignedSchool, '507f1f77bcf86cd799439011');
+  const defaultAdmin = verifySession(signSession({ _id: 'super123', role: 'admin' }));
+  assert.equal(defaultAdmin.adminRole, 'super');
+  assert.equal(defaultAdmin.assignedSchool, null);
   assert.equal(verifySession(token.slice(0, -2) + 'xx'), null);
   assert.equal(verifySession(jwt.sign({ sub: 'abc123', role: 'admin' }, 'a-different-secret-of-some-length')), null);
   assert.equal(verifySession(jwt.sign({ sub: 'abc123', role: 'admin' }, '', { algorithm: 'none' })), null);

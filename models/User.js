@@ -11,6 +11,12 @@ const userSchema = new mongoose.Schema(
     displayName: { type: String, trim: true },
     passwordHash: { type: String, select: false }, // never returned by default; never log
     role: { type: String, enum: ['admin', 'member'], required: true },
+    adminRole: {
+      type: String,
+      enum: ['super', 'sub'],
+      default: function () { return this.role === 'admin' ? 'super' : undefined; },
+    },
+    assignedSchool: { type: ObjectId, ref: 'Institution', default: null },
     member: { type: ObjectId, ref: 'Member' }, // required for member accounts
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
     mustChangePassword: { type: Boolean, default: false },
@@ -29,6 +35,15 @@ userSchema.index({ member: 1 }, { unique: true, partialFilterExpression: { membe
 userSchema.pre('validate', function () {
   if (this.role === 'member' && !this.member) {
     this.invalidate('member', 'Member accounts must be linked to a member record.');
+  }
+  if (this.role === 'admin' && this.adminRole === 'sub' && !this.assignedSchool) {
+    this.invalidate('assignedSchool', 'Sub-admins must be assigned a school.');
+  }
+  if (this.role === 'admin' && this.adminRole === 'super' && this.assignedSchool) {
+    this.invalidate('assignedSchool', 'Super-admins cannot be assigned a school.');
+  }
+  if (this.role === 'member' && this.assignedSchool) {
+    this.invalidate('assignedSchool', 'Only sub-admins can be assigned a school.');
   }
 });
 

@@ -10,10 +10,22 @@ const memberSchema = new mongoose.Schema(
     memberIdNormalized: { type: String, required: true, unique: true }, // the real unique identifier
     fullName: { type: String, required: [true, 'Full name is required.'], trim: true },
     fullNameNormalized: { type: String, required: true, index: true },
+    school: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Institution',
+      required: [true, 'Institution is required.'],
+      index: true,
+    },
     department: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, lowercase: true, validate: [emailOk, 'Email is not valid.'] },
     phone: { type: String, trim: true },
-    gender: { type: String, trim: true, enum: ['', 'male', 'female', 'other', 'prefer-not-to-say'] },
+    gender: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      enum: ['male', 'female'],
+      required: [true, 'Gender is required.'],
+    },
     regionOfBirth: { type: String, trim: true, default: '' },
     whatsappPhone: { type: String, trim: true, default: '' },
     institution: { type: String, trim: true, default: '' },

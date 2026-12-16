@@ -1,10 +1,15 @@
 const router = require('express').Router();
 const { asyncHandler } = require('../lib/http');
-const registrationFeeService = require('../services/registration-fee.service');
+const feeSettingsService = require('../services/fee-settings.service');
 const registrationPaymentService = require('../services/registration-payment.service');
+const schoolService = require('../services/school.service');
+
+router.get('/schools', asyncHandler(async (_req, res) => {
+  res.json({ schools: await schoolService.listSchools() });
+}));
 
 router.get('/fees', asyncHandler(async (req, res) => {
-  res.json(await registrationFeeService.getPublicSettings());
+  res.json(await feeSettingsService.getPublicSchoolFeeSettings(req.query.school));
 }));
 
 router.post('/pending', asyncHandler(async (req, res) => {

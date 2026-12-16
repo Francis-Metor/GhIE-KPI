@@ -10,10 +10,11 @@ const { HttpError } = require('../lib/http');
 const { hashVerificationToken } = require('../lib/verification-token');
 const emailService = require('../lib/email');
 const {
-  Member, AuditLog, RegistrationApplication, RegistrationPayment,
+  Member, Institution, AuditLog, RegistrationApplication, RegistrationPayment,
 } = require('../models');
 const registrationService = require('./member-registration.service');
 const registrationFeeService = require('./registration-fee.service');
+const feeSettingsService = require('./fee-settings.service');
 const emailVerificationService = require('./email-verification.service');
 const INITIALIZATION_STALE_MS = 2 * 60 * 1000;
 const WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300;
@@ -95,20 +96,43 @@ function checkoutResult(payment) {
   };
 }
 
-function feeSnapshotData(settings) {
+function feeSnapshotData(settings, school) {
   return {
     maleFee: settings.maleFee,
     femaleFee: settings.femaleFee,
-    currency: settings.currency,
+    school,
+    currency: 'GHS',
     isEnabled: settings.isEnabled,
     updatedAt: settings.updatedAt,
     updatedBy: settings.updatedBy?._id || settings.updatedBy,
   };
 }
 
+async function resolveApplicationFeeSnapshot(application, data, isEnabled) {
+  const savedSnapshot = application.feeSnapshot?.toObject
+    ? application.feeSnapshot.toObject()
+    : application.feeSnapshot;
+  const snapshotSchool = savedSnapshot?.school?._id || savedSnapshot?.school;
+  if (savedSnapshot && String(snapshotSchool || '') === String(data.school)) {
+    return savedSnapshot;
+  }
+
+  const schoolSettings = await feeSettingsService.getConfiguredSchoolFeeSettings(data.school);
+  const feeSnapshot = feeSnapshotData({ ...schoolSettings, isEnabled }, data.school);
+  application.feeSnapshot = feeSnapshot;
+  application.amount = registrationFeeService.feeForGender(feeSnapshot, data.gender);
+  application.currency = 'GHS';
+  await application.save();
+  return feeSnapshot;
+}
+
 function registrationDataMatches(stored, submitted) {
   const values = stored?.toObject ? stored.toObject() : stored;
-  return values && Object.keys(submitted).every((key) => values[key] === submitted[key]);
+  return values && Object.keys(submitted).every((key) => (
+    key === 'school'
+      ? String(values[key] || '') === String(submitted[key] || '')
+      : values[key] === submitted[key]
+  ));
 }
 
 async function assertMemberNotRegistered(data) {
@@ -140,15 +164,18 @@ async function findOrCreateApplication(data, amount, feeSnapshot) {
     if (application.activePayment && !registrationDataMatches(application.registrationData, data)) {
       throw new HttpError(409, 'A pending registration already exists for this student reference number.');
     }
-    if (!application.activePayment && !registrationDataMatches(application.registrationData, data)) {
-      const savedSnapshot = application.feeSnapshot?.toObject
-        ? application.feeSnapshot.toObject()
-        : application.feeSnapshot;
-      const snapshot = savedSnapshot || feeSnapshot;
+    const savedSnapshot = application.feeSnapshot?.toObject
+      ? application.feeSnapshot.toObject()
+      : application.feeSnapshot;
+    const snapshotSchool = savedSnapshot?.school?._id || savedSnapshot?.school;
+    const snapshotMatchesSchool = String(snapshotSchool || '') === String(data.school);
+    if (!application.activePayment &&
+        (!registrationDataMatches(application.registrationData, data) || !snapshotMatchesSchool)) {
+      const snapshot = snapshotMatchesSchool ? savedSnapshot : feeSnapshot;
       application.registrationData = data;
       application.amount = registrationFeeService.feeForGender(snapshot, data.gender);
       application.currency = snapshot.currency;
-      if (!savedSnapshot) application.feeSnapshot = snapshot;
+      if (!snapshotMatchesSchool) application.feeSnapshot = snapshot;
       await application.save();
     }
     if (!application.feeSnapshot) {
@@ -280,10 +307,18 @@ async function startPayment(application, data, amount, req, feeSnapshot) {
 async function createPendingRegistration(input) {
   await db.connectDB();
   const data = registrationService.prepareRegistration(input);
-  const settings = await registrationFeeService.ensureSettings();
-  if (!settings.isEnabled) throw new HttpError(403, 'Member registration payments are currently disabled.');
-  const amount = registrationFeeService.feeForGender(settings, data.gender);
-  const feeSnapshot = feeSnapshotData(settings);
+  const school = await Institution.exists({ _id: data.school, active: true });
+  if (!school) throw new HttpError(400, 'Please select a valid school');
+  const [paymentSettings, schoolFeeSettings] = await Promise.all([
+    registrationFeeService.ensureSettings(),
+    feeSettingsService.getConfiguredSchoolFeeSettings(data.school),
+  ]);
+  if (!paymentSettings.isEnabled) throw new HttpError(403, 'Member registration payments are currently disabled.');
+  const amount = registrationFeeService.feeForGender(schoolFeeSettings, data.gender);
+  const feeSnapshot = feeSnapshotData({
+    ...schoolFeeSettings,
+    isEnabled: paymentSettings.isEnabled,
+  }, data.school);
   await assertMemberNotRegistered(data);
   const application = await findOrCreateApplication(data, amount, feeSnapshot);
   return {
@@ -305,27 +340,30 @@ async function initializePaymentForApplication(registrationId, req) {
 
   const data = registrationService.prepareRegistration(application.registrationData.toObject());
   const currentSettings = await registrationFeeService.ensureSettings();
-  const feeSnapshot = application.feeSnapshot?.toObject
-    ? application.feeSnapshot.toObject()
-    : application.feeSnapshot;
-  if (!feeSnapshot) throw new HttpError(409, 'The registration fee snapshot is unavailable.');
-  const amount = registrationFeeService.feeForGender(feeSnapshot, data.gender);
-  if (application.currency !== feeSnapshot.currency || application.amount !== amount) {
-    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
-  }
   if (application.activePayment) {
     const active = await RegistrationPayment.findById(application.activePayment);
     if (active?.status === 'pending' && active.authorizationUrl) {
       const matchesApplication = String(active.application) === String(application._id) &&
         active.applicantEmail === data.email &&
         active.gender === data.gender &&
-        active.amount === amount &&
+        active.amount === application.amount &&
         active.currency === application.currency;
       if (!matchesApplication) throw new HttpError(409, 'The active payment does not match this registration.');
       return checkoutResult(active);
     }
   }
-  if (!currentSettings.isEnabled) throw new HttpError(403, 'Member registration payments are currently disabled.');
+  if (!currentSettings.isEnabled) {
+    throw new HttpError(403, 'Member registration payments are currently disabled.');
+  }
+  const feeSnapshot = await resolveApplicationFeeSnapshot(
+    application,
+    data,
+    currentSettings.isEnabled
+  );
+  const amount = registrationFeeService.feeForGender(feeSnapshot, data.gender);
+  if (application.currency !== feeSnapshot.currency || application.amount !== amount) {
+    throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
+  }
   await assertMemberNotRegistered(data);
   return startPayment(application, data, amount, req, feeSnapshot);
 }
@@ -656,15 +694,13 @@ async function retryPayment(reference, req) {
   }
   const settings = await registrationFeeService.ensureSettings();
   if (!settings.isEnabled) throw new HttpError(403, 'Member registration payments are currently disabled.');
-  const feeSnapshot = application.feeSnapshot?.toObject
-    ? application.feeSnapshot.toObject()
-    : application.feeSnapshot;
-  if (!feeSnapshot) throw new HttpError(409, 'The registration fee snapshot is unavailable.');
+  const data = registrationService.prepareRegistration(application.registrationData.toObject());
+  const feeSnapshot = await resolveApplicationFeeSnapshot(application, data, settings.isEnabled);
   const amount = registrationFeeService.feeForGender(feeSnapshot, application.registrationData.gender);
   if (application.amount !== amount || application.currency !== feeSnapshot.currency) {
     throw new HttpError(409, 'The registration fee snapshot is inconsistent.');
   }
-  return startPayment(application, application.registrationData.toObject(), amount, req, feeSnapshot);
+  return startPayment(application, data, amount, req, feeSnapshot);
 }
 
 function parseWebhookSignature(header, nowMs = Date.now()) {

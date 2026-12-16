@@ -53,7 +53,9 @@ clubpoint/
 ```
 
 ## Collections
-members, users, categories, criteria, venues, activities, attendanceSessions, attendanceRecords, pointTransactions, publicationSettings, auditLogs, importHistory, systemSettings, loginThrottles, registrationFeeSettings, registrationApplications, registrationPayments, welcomePageSettings, executiveProfiles, eventGalleries.
+members, users, categories, criteria, venues, activities, attendanceSessions, attendanceRecords, pointTransactions, publicationSettings, auditLogs, importHistory, systemSettings, loginThrottles, registrationFeeSettings, registrationApplications, registrationPayments, welcomePageSettings, executiveProfiles, eventGalleries, institutions, schools.
+
+Application references now target `institutions`; the legacy `schools` collection is preserved during migration. The existing `/api/admin/schools` routes and `Member.school` field name remain for compatibility.
 
 ## Deploying (Phase 15)
 Use MongoDB Atlas and set `MONGODB_URI` (and optionally `MONGODB_DB`) in Vercel. Run `npm run db:sync` once against the production database to create indexes. Supabase is PostgreSQL and is not used with this Mongo code.
@@ -61,7 +63,7 @@ Use MongoDB Atlas and set `MONGODB_URI` (and optionally `MONGODB_DB`) in Vercel.
 ### Paystack registration payments
 In Vercel configure `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET` (include the complete `whsec_` prefix), `PAYSTACK_BASE_URL=https://api.paystack.co`, `PAYSTACK_CURRENCY=GHS`, `FRONTEND_URL=https://<your-domain>`, and `PAYSTACK_CALLBACK_URL=https://<your-domain>/member/payment-result.html`. Do not expose the secret or webhook signing secret to browser code. The webhook URL in Paystack must be `https://<your-domain>/api/webhooks/paystack`; signature validation accepts up to 300 seconds of clock skew and supports comma-separated active signing secrets during rotation.
 
-Run `npm run db:sync` against the production MongoDB database after deployment so the payment-history and registration idempotency indexes are present. Vercel uses the existing `server.js` handler. Administrators can edit fees, pause new paid registrations, and review searchable, paginated payment history from **Administration**. The `other` and `prefer not to say` choices use the female fee.
+Run `npm run db:sync` against the production MongoDB database after deployment so the payment-history and registration idempotency indexes are present. Vercel uses the existing `server.js` handler. Administrators can edit fees, pause new paid registrations, and review searchable, paginated payment history from **Administration**.
 
 The public registration flow first creates a pending application with `POST /api/members/register/pending`, then initializes hosted checkout with `POST /api/payments/initialize` using `{ "registrationId": "<id>" }`. The server loads the saved fee snapshot; any client-supplied amount is ignored. The callback page verifies through `GET /api/payments/verify/:reference`. Successful payment is finalized only after Paystack verification or a valid signed webhook.
 

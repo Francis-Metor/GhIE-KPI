@@ -5,12 +5,12 @@ const registrationDataSchema = new mongoose.Schema(
   {
     memberId: { type: String, required: true, trim: true },
     fullName: { type: String, required: true, trim: true },
-    gender: { type: String, enum: ['male', 'female', 'other', 'prefer-not-to-say'], required: true },
+    gender: { type: String, enum: ['male', 'female'], required: true },
     regionOfBirth: { type: String, required: true, trim: true },
     email: { type: String, required: true, trim: true, lowercase: true },
     phone: { type: String, required: true, trim: true },
     whatsappPhone: { type: String, required: true, trim: true },
-    institution: { type: String, required: true, trim: true },
+    school: { type: mongoose.Schema.Types.ObjectId, ref: 'Institution', required: true },
     yearOfAdmission: { type: Number, required: true, min: 1950, max: 2100 },
     certificationType: { type: String, enum: ['BSC', 'Diploma', 'MPhil'], required: true },
     programmeOfStudy: { type: String, required: true, trim: true },
@@ -26,6 +26,7 @@ const feeSnapshotSchema = new mongoose.Schema(
   {
     maleFee: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     femaleFee: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
+    school: { type: mongoose.Schema.Types.ObjectId, ref: 'Institution' },
     currency: { type: String, enum: ['GHS'], required: true },
     isEnabled: { type: Boolean, required: true },
     updatedAt: Date,

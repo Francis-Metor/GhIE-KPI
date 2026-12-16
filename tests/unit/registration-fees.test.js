@@ -15,34 +15,48 @@ test('GHS amounts convert to integer pesewas without rounding', () => {
   assert.throws(() => feeService.parseGhsToPesewas('90071992547410', 'fee'), /too large/);
 });
 
-test('non-male registration choices use the female fee', () => {
+test('male and female registration choices use their matching fee', () => {
   assert.deepEqual(feeService.DEFAULTS, {
     maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true,
   });
   const fees = { maleFee: 23000, femaleFee: 24000 };
   assert.equal(feeService.feeForGender(fees, 'male'), 23000);
   assert.equal(feeService.feeForGender(fees, 'female'), 24000);
-  assert.equal(feeService.feeForGender(fees, 'other'), 24000);
-  assert.equal(feeService.feeForGender(fees, 'prefer-not-to-say'), 24000);
   assert.equal(feeService.feeForGender({ maleFee: 25000, femaleFee: 25500 }, 'male'), 25000);
   assert.equal(feeService.feeForGender(fees, 'male'), 23000);
   assert.throws(() => feeService.feeForGender(fees, 'invalid'), /Gender is not valid/);
 });
 
-test('existing registration fields and gender validation are preserved before checkout', () => {
+test('registration requires a supported gender before checkout', () => {
   const input = {
     memberId: 'ST-001', fullName: 'Ama Mensah', gender: 'male', regionOfBirth: 'Ashanti',
     email: 'ama@example.com', phone: '0240000000', whatsappPhone: '0240000000',
-    institution: 'UMaT', yearOfAdmission: '2022', certificationType: 'BSC',
+    school: '507f1f77bcf86cd799439011',
+    yearOfAdmission: '2022', certificationType: 'BSC',
     programmeOfStudy: 'Engineering', profileImageUrl: 'data:image/jpeg;base64,abc=',
   };
-  for (const gender of ['male', 'female', 'other', 'prefer-not-to-say']) {
+  for (const gender of ['male', 'female']) {
     assert.equal(memberRegistrationService.prepareRegistration({ ...input, gender }).gender, gender);
+  }
+  assert.throws(
+    () => memberRegistrationService.prepareRegistration({ ...input, gender: '' }),
+    /Gender is required/
+  );
+  for (const gender of ['other', 'prefer-not-to-say']) {
+    assert.throws(() => memberRegistrationService.prepareRegistration({ ...input, gender }), /Gender is not valid/);
   }
   assert.equal(memberRegistrationService.prepareRegistration(input).department, 'Engineering');
   assert.throws(
     () => memberRegistrationService.prepareRegistration({ ...input, email: 'invalid' }),
     /Email is not valid/
+  );
+  assert.throws(
+    () => memberRegistrationService.prepareRegistration({ ...input, school: 'not-an-object-id' }),
+    /Please select a valid school/
+  );
+  assert.throws(
+    () => memberRegistrationService.prepareRegistration({ ...input, school: '' }),
+    /Please select a valid school/
   );
   assert.throws(
     () => memberRegistrationService.prepareRegistration({ ...input, profileImageUrl: '' }),

@@ -4,8 +4,38 @@
 <body><div id="adminShell"></div><main class="page"><div class="page-heading"><p class="eyebrow">Access</p><h1>Administration</h1><p class="muted">Manage administrator accounts and access.</p></div>
 <section class="card"><h2>Administrators</h2><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody id="adminRows"></tbody></table></section>
 <section class="card">
+  <h2>Manage Schools</h2>
+  <form id="schoolAddForm" class="form-grid">
+    <label>School name<input name="name" required /></label>
+    <button type="submit">Add school</button>
+  </form>
+  <p id="schoolMsg" class="msg" role="status" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>School</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="schoolRows"></tbody>
+    </table>
+  </div>
+</section>
+<section class="card" id="subAdminPanel" hidden>
+  <h2>Manage Sub-Admins</h2>
+  <form id="subAdminAddForm" class="form-grid">
+    <label>Email<input name="email" type="email" required autocomplete="email" /></label>
+    <label>Password or reference number<input name="reference" type="password" required minlength="6" maxlength="64" autocomplete="new-password" /></label>
+    <label>Assigned school<select id="subAdminSchool" name="assignedSchool" required></select></label>
+    <button id="subAdminCreateButton" type="submit">Create sub-admin</button>
+  </form>
+  <p id="subAdminMsg" class="msg" role="status" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Email</th><th>Assigned school</th><th>Status</th><th>Reassign to</th><th>Actions</th></tr></thead>
+      <tbody id="subAdminRows"></tbody>
+    </table>
+  </div>
+</section>
+<section class="card">
   <h2>Member registration fees</h2>
-  <p class="muted">Fees are charged in Ghana Cedis (GHS). Other and undisclosed gender selections use the female fee.</p>
+  <p class="muted">Fees are charged in Ghana Cedis (GHS).</p>
   <div class="form-grid">
     <form id="maleFeeForm"><label>Male applicant fee (GHS)<input name="maleFee" type="number" min="0" step="0.01" required /></label><button type="submit">Save male fee</button></form>
     <form id="femaleFeeForm"><label>Female applicant fee (GHS)<input name="femaleFee" type="number" min="0" step="0.01" required /></label><button type="submit">Save female fee</button></form>
@@ -36,4 +66,4 @@
   </div>
 </section>
 <section class="card"><h2>Add an administrator</h2><form id="addForm" class="form-grid"><label>Name<input name="displayName" /></label><label>Email<input type="email" name="email" required /></label><label>Reference number<input type="password" name="reference" required minlength="6" /></label><button type="submit">Add administrator</button></form><p id="msg" class="msg" role="status"></p></section>
-</main><style>.fee-toggle { display: flex; align-items: center; gap: .5rem; } .fee-toggle input { width: auto; margin: 0; }</style><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>
+</main><style>.fee-toggle { display: flex; align-items: center; gap: .5rem; } .fee-toggle input { width: auto; margin: 0; } .school-rename-form { display: flex; align-items: center; gap: .4rem; } .school-rename-form input { min-width: 10rem; margin: 0; } .school-rename-form button { flex: 0 0 auto; }</style><script src="/js/api.js"></script><script src="/js/admin-shell.js"></script><script src="/js/admin-administration.js"></script></body></html>

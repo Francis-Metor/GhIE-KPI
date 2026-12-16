@@ -40,8 +40,13 @@ if (shell) {
     const active = current === href;
     return `<a class="${active ? 'active' : ''}" href="${href}"${active ? ' aria-current="page"' : ''}>${label}</a>`;
   };
-  shell.innerHTML = `<aside class="sidebar" id="sidebar">
-    <a class="brand" href="/admin/index.html">ClubPoint <span>Admin</span></a>
+  shell.innerHTML = `<header class="admin-topbar">
+    <button id="menuToggle" type="button" aria-label="Open menu">Menu</button>
+    <a class="admin-title" href="/admin/index.html">GhIE Student Chapter Admin Panel</a>
+    <span id="who" class="admin-user"></span>
+    <button class="admin-signout" id="signOut" type="button">Sign out</button>
+  </header>
+  <aside class="sidebar" id="sidebar">
     <nav aria-label="Admin navigation">
       ${renderLink(['Dashboard', '/admin/index.html'])}
       ${adminNavGroups.map(({ label, items }) => {
@@ -52,9 +57,7 @@ if (shell) {
         </details>`;
       }).join('')}
     </nav>
-    <div class="sidebar-bottom"><span id="who" class="sidebar-user"></span><button class="sidebar-signout" id="signOut">Sign out</button></div>
   </aside>
-  <div class="mobile-bar"><button id="menuToggle" aria-label="Open menu">Menu</button><strong>ClubPoint Admin</strong></div>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>`;
   const closeMenu = () => document.body.classList.remove('menu-open');
   document.getElementById('menuToggle').addEventListener('click', () => document.body.classList.toggle('menu-open'));
@@ -65,10 +68,17 @@ if (shell) {
 
 async function loadAdminIdentity() {
   try {
-    const { admins, currentUserId } = await api('/api/admin/admins');
-    const me = admins.find((admin) => admin._id === currentUserId);
+    const { user } = await api('/api/auth/me');
+    if (user?.role !== 'admin') {
+      location.href = '/admin/login.html';
+      return;
+    }
+    if ((user.adminRole || 'super') === 'sub') {
+      location.href = '/admin/sub-admin.html';
+      return;
+    }
     const who = document.getElementById('who');
-    if (who) who.textContent = me ? me.email : '';
+    if (who) who.textContent = user.email || '';
   } catch (err) {
     if (err.status === 401 || err.status === 403) location.href = '/admin/login.html';
     else throw err;

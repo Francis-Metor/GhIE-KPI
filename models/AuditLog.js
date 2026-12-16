@@ -17,6 +17,7 @@ const AUDIT_ACTIONS = [
   'member.documents.ecards.bulk_upload', 'member.documents.certificate_template.update',
   'auth.login_failed', 'export.run',
   'admin.create', 'admin.disable', 'admin.enable', 'admin.reset_reference',
+  'admin.sub_admin.create', 'admin.sub_admin.update', 'admin.sub_admin.delete',
 ];
 
 const auditSchema = new mongoose.Schema(

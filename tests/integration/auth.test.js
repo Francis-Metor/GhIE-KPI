@@ -10,7 +10,7 @@ test('authentication flow (real database)', { skip }, async (t) => {
   if (!/\/[^/?]*test[^/?]*(\?|$)/i.test(URI)) throw new Error('MONGODB_URI_TEST must name a database containing "test".');
   process.env.MONGODB_URI = URI; // before the app loads
   const { connectDB, disconnectDB } = require('../../lib/db/connect');
-  const { Member, User, LoginThrottle, AuditLog } = require('../../models');
+  const { Member, Institution, User, LoginThrottle, AuditLog } = require('../../models');
   const adminService = require('../../services/admin.service');
   const app = require('../../server');
 
@@ -24,6 +24,7 @@ test('authentication flow (real database)', { skip }, async (t) => {
   t.after(async () => {
     server.close();
     await Member.deleteMany({ memberIdNormalized: new RegExp(`${id.toUpperCase()}$`) });
+    await Institution.deleteMany({ name: new RegExp(id) });
     await User.deleteMany({ email: new RegExp(id) });
     await LoginThrottle.deleteMany({});
     await AuditLog.collection.deleteMany({ summary: new RegExp(id) });
@@ -39,9 +40,10 @@ test('authentication flow (real database)', { skip }, async (t) => {
     return { status: res.status, body: await res.json().catch(() => ({})), cookie: set && set.split(';')[0] };
   };
 
-  const ada = await Member.create({ memberId: `A-${id}`, fullName: 'Ada Test', email: email('ada'), department: 'Testing' });
-  const bob = await Member.create({ memberId: `B-${id}`, fullName: 'Bob Test', email: email('bob') });
-  await Member.create({ memberId: `C-${id}`, fullName: 'Cleo Test', email: email('cleo'), status: 'inactive' });
+  const school = await Institution.create({ name: `Integration ${id}` });
+  const ada = await Member.create({ memberId: `A-${id}`, fullName: 'Ada Test', school: school._id, email: email('ada'), department: 'Testing', gender: 'female' });
+  const bob = await Member.create({ memberId: `B-${id}`, fullName: 'Bob Test', school: school._id, email: email('bob'), gender: 'male' });
+  await Member.create({ memberId: `C-${id}`, fullName: 'Cleo Test', school: school._id, email: email('cleo'), status: 'inactive', gender: 'female' });
   await adminService.createAdmin({ email: email('boss'), displayName: 'Boss', reference: REF }, null);
 
   let memberCookie, adminCookie, newAdminId;

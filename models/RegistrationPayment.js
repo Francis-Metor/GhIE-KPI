@@ -4,6 +4,7 @@ const feeSnapshotSchema = new mongoose.Schema(
   {
     maleFee: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     femaleFee: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
+    school: { type: mongoose.Schema.Types.ObjectId, ref: 'Institution' },
     currency: { type: String, enum: ['GHS'], required: true },
     isEnabled: { type: Boolean, required: true },
     updatedAt: { type: Date },
@@ -17,7 +18,7 @@ const registrationPaymentSchema = new mongoose.Schema(
     application: { type: mongoose.Schema.Types.ObjectId, ref: 'RegistrationApplication', required: true, index: true },
     reference: { type: String, required: true, unique: true },
     applicantEmail: { type: String, required: true, trim: true, lowercase: true },
-    gender: { type: String, enum: ['male', 'female', 'other', 'prefer-not-to-say'], required: true },
+    gender: { type: String, enum: ['male', 'female'], required: true },
     amount: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     currency: { type: String, enum: ['GHS'], default: 'GHS', required: true },
     feeSnapshot: { type: feeSnapshotSchema, required: true },

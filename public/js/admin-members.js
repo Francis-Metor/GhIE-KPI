@@ -3,6 +3,17 @@ const importSay = (text, ok) => { importMsg.className = `msg ${ok ? 'ok' : 'err'
 const memberListMsg = document.getElementById('memberListMsg');
 const editForm = document.getElementById('memberEditForm');
 const editMsg = document.getElementById('memberEditMsg');
+const institutionLabel = document.createElement('label');
+institutionLabel.textContent = 'Institution';
+const institutionSelect = document.createElement('select');
+institutionSelect.name = 'school';
+institutionSelect.required = true;
+institutionLabel.append(institutionSelect);
+editForm.elements.department.parentElement.after(institutionLabel);
+const memberHeader = document.querySelector('#memberRows').closest('table').querySelector('thead tr');
+const institutionHeader = document.createElement('th');
+institutionHeader.textContent = 'Institution';
+memberHeader.insertBefore(institutionHeader, memberHeader.children[3]);
 let page = 1;
 let pages = 1;
 let editedProfileImageUrl = '';
@@ -11,7 +22,18 @@ const say = (element, text, ok) => { element.className = `msg ${ok ? 'ok' : 'err
 
 async function loadColumns() {
   const { columns } = await api('/api/admin/members/import/columns');
-  document.getElementById('memberColumns').innerHTML = columns.map((column) => `<span class="column-chip">${esc(column.label)}${column.required ? ' <strong>(required)</strong>' : ''}</span>`).join('');
+  const memberColumns = document.getElementById('memberColumns');
+  memberColumns.innerHTML = columns.map((column) => `<span class="column-chip">${esc(column.label)}${column.required ? ' <strong>(required)</strong>' : ''}</span>`).join('');
+  const schoolNote = document.createElement('p');
+  schoolNote.className = 'muted small';
+  schoolNote.textContent = 'Institution values must exactly match an institution name. For legacy spreadsheet uploads, the School column is accepted as an alias.';
+  memberColumns.after(schoolNote);
+}
+
+async function loadInstitutions() {
+  const { schools: institutions } = await api('/api/admin/schools?includeInactive=true');
+  institutionSelect.innerHTML = '<option value="">Select an institution</option>' +
+    institutions.map((institution) => `<option value="${esc(institution._id)}">${esc(institution.name)}${institution.active ? '' : ' (inactive)'}</option>`).join('');
 }
 
 async function loadMembers() {
@@ -23,7 +45,7 @@ async function loadMembers() {
     document.getElementById('memberPage').textContent = `Page ${result.pagination.page} of ${pages} (${result.pagination.total} members)`;
     document.getElementById('previousMembers').disabled = page <= 1;
     document.getElementById('nextMembers').disabled = page >= pages;
-    document.getElementById('memberRows').innerHTML = result.members.map((member) => `<tr><td>${esc(member.memberId)}</td><td>${esc(member.fullName)}</td><td>${esc(member.department || '—')}</td><td>${esc(member.memberType || 'executive')}</td><td>${esc(member.email || '—')}</td><td>${esc(member.phone || '—')}</td><td><span class="pill ${member.status === 'active' ? '' : 'off'}">${esc(member.status)}</span></td><td><button type="button" class="quiet edit-member" data-member-id="${esc(member.id)}">Edit</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No members found.</td></tr>';
+    document.getElementById('memberRows').innerHTML = result.members.map((member) => `<tr><td>${esc(member.memberId)}</td><td>${esc(member.fullName)}</td><td>${esc(member.department || '—')}</td><td>${esc(member.schoolName || '—')}</td><td>${esc(member.memberType || 'executive')}</td><td>${esc(member.email || '—')}</td><td>${esc(member.phone || '—')}</td><td><span class="pill ${member.status === 'active' ? '' : 'off'}">${esc(member.status)}</span></td><td><button type="button" class="quiet edit-member" data-member-id="${esc(member.id)}">Edit</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">No members found.</td></tr>';
     document.querySelectorAll('.edit-member').forEach((button) => button.addEventListener('click', () => openEditor(result.members.find((member) => member.id === button.dataset.memberId))));
     say(memberListMsg, '', true);
   } catch (error) { say(memberListMsg, error.message, false); }
@@ -32,7 +54,9 @@ async function loadMembers() {
 function openEditor(member) {
   if (!member) return;
   document.getElementById('memberEditor').hidden = false;
-  Object.entries(member).forEach(([key, value]) => { if (editForm.elements[key]) editForm.elements[key].value = value || ''; });
+  Object.entries(member).forEach(([key, value]) => {
+    if (editForm.elements[key]) editForm.elements[key].value = value || '';
+  });
   editForm.elements.id.value = member.id;
   editedProfileImageUrl = '';
   const preview = document.getElementById('memberPhotoPreview');
@@ -131,4 +155,6 @@ document.getElementById('memberImportForm').addEventListener('submit', async (ev
   } catch (err) { importSay(err.message, false); }
 });
 
-Promise.all([loadColumns(), loadMembers()]).catch((err) => importSay(err.message, false));
+Promise.all([loadColumns(), loadInstitutions()])
+  .then(loadMembers)
+  .catch((err) => importSay(err.message, false));

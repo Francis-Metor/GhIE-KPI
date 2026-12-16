@@ -23,6 +23,7 @@ async function ensure(Model, filter, data) {
   const admin = await ensure(M.User, { email: 'dev-admin@clubpoint.local' }, {
     email: 'dev-admin@clubpoint.local', displayName: 'DEV Admin (cannot log in)', role: 'admin', status: 'disabled',
   });
+  const school = await ensure(M.Institution, { name: 'UMaT (Tarkwa)' }, { name: 'UMaT (Tarkwa)' });
 
   const cat = {};
   for (const [i, name] of ['Attendance', 'Participation', 'Leadership', 'Volunteering'].entries()) {
@@ -54,7 +55,15 @@ async function ensure(Model, filter, data) {
   // Dev sign-in: email dev001@clubpoint.local ... dev004@clubpoint.local with reference DEV-001 ... DEV-004
   const members = [];
   for (const [memberId, fullName, department] of people) {
-    members.push(await ensure(M.Member, { memberIdNormalized: memberId }, { memberId, fullName, department, email: `${memberId.toLowerCase().replace('-', '')}@clubpoint.local` }));
+    const member = await ensure(M.Member, { memberIdNormalized: memberId }, {
+      memberId, fullName, school: school._id, department,
+      email: `${memberId.toLowerCase().replace('-', '')}@clubpoint.local`,
+    });
+    if (!member.school) {
+      member.school = school._id;
+      await member.save();
+    }
+    members.push(member);
   }
 
   if (!(await M.PointTransaction.countDocuments({ batchId: 'dev-seed' }))) {

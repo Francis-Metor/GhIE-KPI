@@ -15,25 +15,81 @@ const snapshot = { criterion: oid(), criterionName: 'Key contribution', category
 test('all collections use the expected names', async () => {
   assert.deepEqual(M.all.map((m) => m.collection.name).sort(), [
     'activities', 'attendanceRecords', 'attendanceSessions', 'auditLogs', 'categories', 'criteria',
-    'eventGalleries', 'executiveProfiles', 'importHistory', 'indexImages', 'loginThrottles', 'memberDocuments',
-    'members', 'pointTransactions', 'publicationSettings', 'registrationApplications',
-    'registrationFeeSettings', 'registrationPayments', 'systemSettings', 'users', 'venues', 'welcomePageSettings']);
+    'eventGalleries', 'executiveProfiles', 'feeSettings', 'importHistory', 'indexImages', 'institutions',
+    'loginThrottles', 'memberDocuments', 'members', 'pointTransactions', 'publicationSettings',
+    'registrationApplications', 'registrationFeeSettings', 'registrationPayments', 'schools',
+    'systemSettings', 'users', 'venues', 'welcomePageSettings']);
+});
+
+test('School requires a trimmed unique name and defaults to active', async () => {
+  const school = new M.School({ name: '  UMaT  ' });
+  await good(school);
+  assert.equal(school.name, 'UMaT');
+  assert.equal(school.active, true);
+  assert.ok(school.createdAt instanceof Date);
+  assert.equal(M.School.schema.path('name').options.unique, true);
+  await bad(new M.School({ name: '  ' }), 'name');
+});
+
+test('Institution stores a trimmed unique name and defaults to active', async () => {
+  const institution = new M.Institution({ name: '  UMaT (Tarkwa)  ' });
+  await good(institution);
+  assert.equal(institution.name, 'UMaT (Tarkwa)');
+  assert.equal(institution.active, true);
+  assert.ok(institution.createdAt instanceof Date);
+  assert.equal(M.Institution.collection.name, 'institutions');
+  assert.equal(M.Institution.schema.path('name').options.unique, true);
+});
+
+test('FeeSettings are unique per school and default fees to zero', async () => {
+  const school = oid();
+  const settings = new M.FeeSettings({ school });
+  await good(settings);
+  assert.equal(settings.maleFee, 0);
+  assert.equal(settings.femaleFee, 0);
+  assert.ok(settings.updatedAt instanceof Date);
+  assert.equal(M.FeeSettings.schema.path('school').options.ref, 'Institution');
+  assert.equal(M.FeeSettings.schema.path('school').options.unique, true);
+  await bad(new M.FeeSettings({ maleFee: 1 }), 'school');
+  await bad(new M.FeeSettings({ school, maleFee: -1 }), 'maleFee');
+  await bad(new M.FeeSettings({ school, femaleFee: 1.5 }), 'femaleFee');
 });
 
 test('Member normalizes ID and name, and validates email', async () => {
-  const m = new M.Member({ memberId: ' ab 12 ', fullName: 'Ama  Mensah', email: 'Ama@Example.com' });
+  const school = oid();
+  const m = new M.Member({ memberId: ' ab 12 ', fullName: 'Ama  Mensah', email: 'Ama@Example.com', school, gender: 'female' });
   await good(m);
   assert.equal(m.memberIdNormalized, 'AB12');
   assert.equal(m.fullNameNormalized, 'ama mensah');
   assert.equal(m.email, 'ama@example.com');
   assert.equal(m.isVerified, false);
-  await bad(new M.Member({ memberId: '1', fullName: 'X', email: 'nope' }), 'email');
-  await bad(new M.Member({ fullName: 'X' }), 'memberId');
+  assert.equal(String(m.school), String(school));
+  assert.equal(M.Member.schema.path('school').options.ref, 'Institution');
+  assert.equal(M.Member.schema.path('school').isRequired, true);
+  assert.equal(M.Member.schema.path('school').options.index, true);
+  assert.equal(M.Member.schema.path('gender').isRequired, true);
+  assert.deepEqual(M.Member.schema.path('gender').enumValues, ['male', 'female']);
+  await bad(new M.Member({ memberId: '1', fullName: 'X', email: 'nope', school }), 'email');
+  await bad(new M.Member({ memberId: '1', fullName: 'X', school }), 'gender');
+  await bad(new M.Member({ memberId: '3', fullName: 'X', school, gender: 'other' }), 'gender');
+  await bad(new M.Member({ memberId: '2', fullName: 'X' }), 'school');
+  await bad(new M.Member({ fullName: 'X', school }), 'memberId');
 });
 
 test('Member accounts must link to a member record', async () => {
   await bad(new M.User({ email: 'a@b.co', role: 'member' }), 'member');
-  await good(new M.User({ email: 'a@b.co', role: 'admin' }));
+  const superAdmin = new M.User({ email: 'a@b.co', role: 'admin' });
+  await good(superAdmin);
+  assert.equal(superAdmin.adminRole, 'super');
+  assert.equal(superAdmin.assignedSchool, null);
+  assert.equal(M.User.schema.path('assignedSchool').options.ref, 'Institution');
+  await bad(new M.User({ email: 'sub@b.co', role: 'admin', adminRole: 'sub' }), 'assignedSchool');
+  await good(new M.User({
+    email: 'sub@b.co', role: 'admin', adminRole: 'sub', assignedSchool: oid(),
+  }));
+  await bad(new M.User({
+    email: 'super@b.co', role: 'admin', adminRole: 'super', assignedSchool: oid(),
+  }), 'assignedSchool');
 });
 
 test('registration payment records use integer pesewas and pending applications are not members', async () => {
@@ -46,7 +102,7 @@ test('registration payment records use integer pesewas and pending applications 
     registrationData: {
       memberId: 'A-1', fullName: 'Ama Mensah', gender: 'female', regionOfBirth: 'Ashanti',
       email: 'ama@example.com', phone: '0240000000', whatsappPhone: '0240000000',
-      institution: 'UMaT', yearOfAdmission: 2020, certificationType: 'BSC',
+      school: oid(), yearOfAdmission: 2020, certificationType: 'BSC',
       programmeOfStudy: 'Engineering', department: 'Engineering',
       profileImageUrl: 'data:image/jpeg;base64,abc', memberType: 'non-executive', status: 'active',
     },
@@ -54,7 +110,15 @@ test('registration payment records use integer pesewas and pending applications 
     currency: 'GHS',
     feeSnapshot: { maleFee: 23000, femaleFee: 24000, currency: 'GHS', isEnabled: true },
   });
+  assert.equal(
+    M.RegistrationApplication.schema.path('registrationData.school').options.ref,
+    'Institution'
+  );
   assert.equal(application.status, 'pending');
+  assert.equal(
+    M.RegistrationApplication.schema.path('feeSnapshot.school').options.ref,
+    'Institution'
+  );
   await good(application);
   assert.equal(application.emailNormalized, 'ama@example.com');
   const payment = new M.RegistrationPayment({

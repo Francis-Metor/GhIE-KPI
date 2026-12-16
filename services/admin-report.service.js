@@ -13,9 +13,14 @@ function range(query, field) {
   return { [field]: { ...(from && { $gte: from }), ...(to && { $lte: to }) } };
 }
 
-async function attendance(query = {}) {
+async function attendance(query = {}, scopedSchool) {
   const match = { ...range(query, 'submittedAt') };
   if (['accepted', 'rejected'].includes(query.result)) match.result = query.result;
+  if (scopedSchool) {
+    const members = await Member.find({ school: scopedSchool }).select('_id').lean();
+    if (!members.length) return { count: 0, accepted: 0, rejected: 0, rows: [] };
+    match.member = { $in: members.map((member) => member._id) };
+  }
   const rows = await AttendanceRecord.find(match)
     .populate('member', 'memberId fullName department')
     .populate('activity', 'title')
@@ -28,10 +33,13 @@ async function attendance(query = {}) {
   };
 }
 
-async function scoring(query = {}) {
+async function scoring(query = {}, scopedSchool) {
   const match = { ...range(query, 'createdAt') };
   if (query.source && ['attendance', 'manual', 'bulk'].includes(query.source)) match.source = query.source;
-  const activeMembers = await Member.find({ status: 'active' }).select('_id').lean();
+  const activeMembers = await Member.find({
+    status: 'active',
+    ...(scopedSchool && { school: scopedSchool }),
+  }).select('_id').lean();
   match.member = { $in: activeMembers.map((member) => member._id) };
   const rows = await PointTransaction.find(match)
     .populate('member', 'memberId fullName department')

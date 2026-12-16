@@ -12,6 +12,10 @@ const photoCheckStatus = document.getElementById('photoCheckStatus');
 let faceModelsReady;
 let profileImageUrl = '';
 let fees = null;
+let schoolOptionsReady = false;
+let feesLoading = false;
+let feeError = '';
+let feeRequest = 0;
 let submitting = false;
 let photoSelection = 0;
 
@@ -124,6 +128,25 @@ const say = (text, ok) => {
 };
 
 function updateFeeNotice() {
+  if (!schoolOptionsReady) {
+    submit.disabled = true;
+    return;
+  }
+  if (!form.elements.school.value) {
+    feeNotice.textContent = 'Select your institution to continue.';
+    submit.disabled = true;
+    return;
+  }
+  if (feesLoading) {
+    feeNotice.textContent = 'Loading your institution registration fee...';
+    submit.disabled = true;
+    return;
+  }
+  if (feeError) {
+    feeNotice.textContent = feeError;
+    submit.disabled = true;
+    return;
+  }
   if (!fees) return;
   if (!fees.isEnabled) {
     feeNotice.textContent = 'Member registration payments are currently unavailable.';
@@ -140,16 +163,51 @@ function updateFeeNotice() {
   submit.disabled = false;
 }
 
-genderInput.addEventListener('change', updateFeeNotice);
-
-api('/api/member-registration/fees')
-  .then((result) => {
+async function loadSchoolFees() {
+  const schoolId = form.elements.school.value;
+  const request = ++feeRequest;
+  fees = null;
+  feeError = '';
+  feesLoading = Boolean(schoolId);
+  updateFeeNotice();
+  if (!schoolId) return;
+  try {
+    const result = await api(`/api/member-registration/fees?school=${encodeURIComponent(schoolId)}`);
+    if (request !== feeRequest) return;
     fees = result;
+  } catch (error) {
+    if (request !== feeRequest) return;
+    feeError = error.message || 'Unable to load your institution registration fee.';
+  } finally {
+    if (request === feeRequest) {
+      feesLoading = false;
+      updateFeeNotice();
+    }
+  }
+}
+
+genderInput.addEventListener('change', updateFeeNotice);
+form.elements.school.addEventListener('change', loadSchoolFees);
+
+api('/api/member-registration/schools')
+  .then(({ schools }) => {
+    const schoolSelect = form.elements.school;
+    if (!schools.length) {
+      schoolSelect.innerHTML = '<option value="">No active schools available</option>';
+      schoolSelect.disabled = true;
+      document.getElementById('schoolStatus').textContent = 'Contact the chapter administrator to add an active school.';
+      updateFeeNotice();
+      return;
+    }
+    schoolSelect.innerHTML = '<option value="">Select institution</option>' +
+      schools.map((school) => `<option value="${esc(school._id)}">${esc(school.name)}</option>`).join('');
+    schoolOptionsReady = true;
+    document.getElementById('schoolStatus').textContent = '';
     updateFeeNotice();
   })
   .catch((error) => {
-    feeNotice.textContent = error.message || 'Unable to load current registration fees.';
-    submit.disabled = true;
+    document.getElementById('schoolStatus').textContent = error.message || 'Unable to load schools.';
+    updateFeeNotice();
   });
 
 photoInput.addEventListener('change', async () => {

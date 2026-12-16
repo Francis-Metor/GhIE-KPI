@@ -121,7 +121,7 @@ async function updateSettings(input, actor) {
 
 function feeForGender(settings, gender) {
   if (gender === 'male') return settings.maleFee;
-  if (['female', 'other', 'prefer-not-to-say'].includes(gender)) return settings.femaleFee;
+  if (gender === 'female') return settings.femaleFee;
   throw new HttpError(400, 'Gender is not valid.');
 }
 

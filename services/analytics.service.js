@@ -32,9 +32,10 @@ function number(value) {
   return Number(Number(value || 0).toFixed(2));
 }
 
-async function report(query = {}) {
+async function report(query = {}, scopedSchool) {
   const filters = filtersFrom(query);
   const memberMatch = {};
+  if (scopedSchool) memberMatch.school = scopedSchool;
   if (filters.status !== 'all') memberMatch.status = filters.status;
   if (filters.department) memberMatch.department = filters.department;
   if (filters.search) {
