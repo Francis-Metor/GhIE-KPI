@@ -5,7 +5,7 @@ a { color: var(--teal); }
 .admin-subadmin-topbar { position: sticky; top: 0; z-index: 21; }
 .top .brand { padding: 0; border: 0; font-size: 1.2rem; }
 .home-arrow { display: inline-flex; width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; align-items: center; justify-content: center; color: #fff; font-size: 1.8rem; line-height: 1; text-decoration: none; }
-.home-arrow:hover { color: #fff; }
+.home-arrow:hover { color: hwb(0 100% 0%); }
 .admin-topbar { position: sticky; top: 0; z-index: 21; min-height: 64px; display: flex; align-items: center; gap: 1rem; padding: .65rem 1.5rem; background: var(--navy); color: #fff; border-bottom: 4px solid var(--gold); }
 .admin-title { color: #fff; text-decoration: none; font-size: 1.15rem; font-weight: 700; }
 .admin-user { margin-left: auto; color: #fff; font-size: .85rem; overflow-wrap: anywhere; }

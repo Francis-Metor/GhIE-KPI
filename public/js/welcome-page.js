@@ -150,23 +150,77 @@ function renderHero(settings) {
   if (secondary) actions.append(secondary);
 }
 
+
 function renderAbout(about = {}) {
   const aboutCards = document.getElementById('aboutCards');
+
   const paragraphs = [
     ['About GhIE', about.ghie],
     ['About GhIE-UMaT', about.chapter],
     ['Institutional information', about.institutionalInformation],
   ].filter(([, value]) => value);
+
   aboutCards.replaceChildren();
+
   if (paragraphs.length) {
     for (const [heading, text] of paragraphs) {
       const card = element('article', 'about-card');
-      card.append(element('h3', '', heading), element('p', '', text));
+
+      const title = element('h3', '', heading);
+      const content = element('p', 'about-text', text);
+      const readMore = element('a', 'read-more-btn', 'Read More');
+      readMore.href = '#';
+      readMore.setAttribute('role', 'button');
+      readMore.setAttribute('aria-expanded', 'false');
+
+readMore.addEventListener('click', (e) => {
+    e.preventDefault();
+
+    const expanded = content.classList.toggle('expanded');
+
+    readMore.textContent = expanded ? 'Read Less' : 'Read More';
+    readMore.setAttribute('aria-expanded', String(expanded));
+});
+      card.append(title, content, readMore);
       aboutCards.append(card);
     }
+
+    updateAboutReadMore();
   } else {
-    emptyState(aboutCards, 'Chapter information will appear here once it has been added by an administrator.');
+    emptyState(
+      aboutCards,
+      'Chapter information will appear here once it has been added by an administrator.'
+    );
   }
+}
+
+function updateAboutReadMore() {
+  const isMobile = window.matchMedia('(max-width: 600px)').matches;
+
+  document.querySelectorAll('.about-card').forEach(card => {
+    const content = card.querySelector('.about-text');
+    const button = card.querySelector('.read-more-btn');
+
+    if (!isMobile) {
+      content.classList.remove('expanded');
+      button.style.display = 'none';
+      button.textContent = 'Read more';
+      button.setAttribute('aria-expanded', 'false');
+      return;
+    }
+
+    // Temporarily remove expanded state to measure collapsed text.
+    content.classList.remove('expanded');
+
+    const needsExpansion =
+      content.scrollHeight > content.clientHeight + 2;
+
+    button.style.display = needsExpansion ? 'inline-block' : 'none';
+  });
+}
+
+window.addEventListener('resize', updateAboutReadMore);
+
 
   const missionVision = document.getElementById('missionVision');
   missionVision.replaceChildren();
@@ -194,7 +248,7 @@ function renderAbout(about = {}) {
     if (link) affiliations.append(link);
   });
   setupListPreview('affiliations', 'affiliationsToggle', 'affiliations');
-}
+
 
 function addListSection(parent, heading, entries) {
   if (!Array.isArray(entries) || !entries.length) return;
